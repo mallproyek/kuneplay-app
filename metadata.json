@@ -1,0 +1,6 @@
+{
+  "name": "Kuneplay",
+  "description": "Platform streaming film, serial/TV, anime, dan donghua.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

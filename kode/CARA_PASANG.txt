@@ -1,0 +1,4 @@
+1. Salin folder app/ ke root proyek Euthopiar, pilih timpa (Replace).
+2. Jika ada ic_launcher_*.webp dengan nama sama, hapus.
+3. Build ulang, uninstall versi lama, lalu pasang.
+Catatan: package/applicationId belum diganti.
