@@ -12,6 +12,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.drawable.Icon
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
@@ -45,6 +46,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.ContextCompat
 import androidx.compose.material3.MaterialTheme
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
 import com.kuneplay.app.core.registry.PluginRegistry
 import com.kuneplay.app.ui.navigation.AppNavHost
 import com.kuneplay.app.ui.player.PipController
@@ -81,6 +85,29 @@ class MainActivity : ComponentActivity() {
             pendingCredentialCallback = null
             cb?.invoke(isSuccess)
         }
+
+    private var splashPlayer: ExoPlayer? = null
+
+    private fun prepareSplashPlayerIfNeeded() {
+        if (splashPlayer != null) return
+        splashPlayer = ExoPlayer.Builder(applicationContext)
+            .build()
+            .apply {
+                setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus = */ false)
+                setMediaItem(
+                    MediaItem.fromUri(
+                        Uri.parse("android.resource://$packageName/${R.raw.kuneplay_splash}")
+                    )
+                )
+                playWhenReady = false
+                prepare()
+            }
+    }
+
+    private fun releaseSplashPlayer() {
+        splashPlayer?.release()
+        splashPlayer = null
+    }
 
     private val requestNotificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
@@ -155,6 +182,7 @@ class MainActivity : ComponentActivity() {
         val isWarmStart = savedInstanceState != null || hasShownSplashInProcess
         if (!isWarmStart) {
             com.kuneplay.app.ui.splash.AppLaunchCoordinator.reset()
+            prepareSplashPlayerIfNeeded()
         } else {
             // Guarantees Home/PIN/Onboarding are immediately visible after process-restored starts
             // where savedInstanceState != null skips AppIgnitionSequence.
@@ -219,11 +247,13 @@ class MainActivity : ComponentActivity() {
                     androidx.compose.runtime.LaunchedEffect(showSplash) {
                         if (!showSplash) {
                             hasShownSplashInProcess = true
+                            releaseSplashPlayer()
                             com.kuneplay.app.ui.splash.AppLaunchCoordinator.notifyIgnitionFinished()
                         } else {
                             // Safety watchdog prevents any OS frame/animator stall from holding a black splash curtain.
                             delay(com.kuneplay.app.ui.splash.AppIgnitionTokens.OpticalHoldSafetyCeilingMs + 2_500L)
                             hasShownSplashInProcess = true
+                            releaseSplashPlayer()
                             com.kuneplay.app.ui.splash.AppLaunchCoordinator.notifyIgnitionFinished()
                             showSplash = false
                         }
@@ -238,8 +268,10 @@ class MainActivity : ComponentActivity() {
 
                         if (showSplash) {
                             KuneplaySplash(
+                                prewarmedPlayer = splashPlayer,
                                 onIgnitionFinished = {
                                     hasShownSplashInProcess = true
+                                    releaseSplashPlayer()
                                     showSplash = false
                                 }
                             )
@@ -516,6 +548,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        releaseSplashPlayer()
         super.onDestroy()
         try {
             unregisterReceiver(pipReceiver)
