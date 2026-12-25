@@ -106,6 +106,7 @@ object AppCrashReporter {
     }
 
     fun flushPendingAsync(context: Context, initialDelayMs: Long = 4_500L) {
+        if (!com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) return
         val appContext = context.applicationContext
         scope.launch {
             if (initialDelayMs > 0L) delay(initialDelayMs)

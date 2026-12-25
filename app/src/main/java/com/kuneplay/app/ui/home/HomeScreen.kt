@@ -188,6 +188,7 @@ fun HomeScreen(
     var donationEvaluatedThisSession by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(uiState) {
+        if (!DonationConfig.DONATIONS_ENABLED) return@LaunchedEffect
         if (donationEvaluatedThisSession) return@LaunchedEffect
         // Must wait until home page gets loaded with content for the first time
         if (uiState !is HomeUiState.Success) return@LaunchedEffect
@@ -360,9 +361,9 @@ fun HomeScreen(
                 addToPlaylistMedia != null ||
                 watchlistSheetMedia != null ||
                 showUpdateDialog ||
-                showDonationDialog ||
+                (DonationConfig.DONATIONS_ENABLED && showDonationDialog) ||
                 updateState is UpdateCheckState.UpdateAvailable ||
-                (onOpenGiftBox != null && unopenedGiftsCount > 0)
+                (DonationConfig.DONATIONS_ENABLED && onOpenGiftBox != null && unopenedGiftsCount > 0)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -899,7 +900,7 @@ fun HomeScreen(
                     onDismiss = { updateManager.dismissBannerForSession() }
                 )
             }
-            if (onOpenGiftBox != null) {
+            if (DonationConfig.DONATIONS_ENABLED && onOpenGiftBox != null) {
                 Box(modifier = Modifier.adaptiveHorizontalSafePadding()) {
                     com.kuneplay.app.ui.gifts.HomeGiftBanner(
                         onOpenGiftBox = onOpenGiftBox,
@@ -1081,7 +1082,7 @@ fun HomeScreen(
         com.kuneplay.app.ui.components.RegisterInWindowGlassOverlay(
             host = homeOverlayHost,
             key = "home_donation_reminder_dialog",
-            visible = showDonationDialog && !showUpdateDialog
+            visible = DonationConfig.DONATIONS_ENABLED && showDonationDialog && !showUpdateDialog
         ) { hostHaze ->
             DonationReminderDialog(
                 hazeState = hostHaze ?: homeHazeState,
@@ -1107,7 +1108,7 @@ fun HomeScreen(
         }
 
         // Home Donation Reminder Popup
-        if (showDonationDialog && !showUpdateDialog) {
+        if (DonationConfig.DONATIONS_ENABLED && showDonationDialog && !showUpdateDialog) {
             DonationReminderDialog(
                 hazeState = homeHazeState,
                 onDismiss = { showDonationDialog = false }

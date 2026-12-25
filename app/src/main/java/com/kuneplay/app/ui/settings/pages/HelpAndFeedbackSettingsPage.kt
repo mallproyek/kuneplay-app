@@ -60,6 +60,10 @@ fun HelpAndFeedbackSettingsPage(
     onShowMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    if (!com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) {
+        LaunchedEffect(Unit) { onBack() }
+        return
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefsRepo = remember(context) { PreferencesRepository.getInstance(context) }

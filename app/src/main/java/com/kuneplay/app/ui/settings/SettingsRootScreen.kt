@@ -573,46 +573,48 @@ fun SettingsRootScreen(
                         SettingsRowHairline()
                     }
 
-                    item(key = "row_gifts") {
-                        Box(
-                            modifier = Modifier.gpuStaggeredEntrance(
-                                key = "row_gifts",
-                                index = 6,
-                                revealedKeys = revealedKeys
-                            )
-                        ) {
-                            SettingsHairlineRow(
-                                title = stringResource(SettingsPage.Gifts.titleRes),
-                                subtitle = if (unopenedGiftsCount == 1) {
-                                    stringResource(R.string.settings_gifts_waiting_one)
-                                } else if (unopenedGiftsCount > 1) {
-                                    stringResource(R.string.settings_gifts_waiting_many, unopenedGiftsCount)
-                                } else {
-                                    stringResource(SettingsPage.Gifts.subtitleRes)
-                                },
-                                icon = SettingsPage.Gifts.icon,
-                                onClick = { onNavigateToPage(SettingsPage.Gifts.route) }
-                            )
+                    if (com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) {
+                        item(key = "row_gifts") {
+                            Box(
+                                modifier = Modifier.gpuStaggeredEntrance(
+                                    key = "row_gifts",
+                                    index = 6,
+                                    revealedKeys = revealedKeys
+                                )
+                            ) {
+                                SettingsHairlineRow(
+                                    title = stringResource(SettingsPage.Gifts.titleRes),
+                                    subtitle = if (unopenedGiftsCount == 1) {
+                                        stringResource(R.string.settings_gifts_waiting_one)
+                                    } else if (unopenedGiftsCount > 1) {
+                                        stringResource(R.string.settings_gifts_waiting_many, unopenedGiftsCount)
+                                    } else {
+                                        stringResource(SettingsPage.Gifts.subtitleRes)
+                                    },
+                                    icon = SettingsPage.Gifts.icon,
+                                    onClick = { onNavigateToPage(SettingsPage.Gifts.route) }
+                                )
+                            }
+                            SettingsRowHairline()
                         }
-                        SettingsRowHairline()
-                    }
 
-                    item(key = "row_supporters") {
-                        Box(
-                            modifier = Modifier.gpuStaggeredEntrance(
-                                key = "row_supporters",
-                                index = 6,
-                                revealedKeys = revealedKeys
-                            )
-                        ) {
-                            SettingsHairlineRow(
-                                title = stringResource(SettingsPage.Supporters.titleRes),
-                                subtitle = stringResource(SettingsPage.Supporters.subtitleRes),
-                                icon = SettingsPage.Supporters.icon,
-                                onClick = { onNavigateToPage(SettingsPage.Supporters.route) }
-                            )
+                        item(key = "row_supporters") {
+                            Box(
+                                modifier = Modifier.gpuStaggeredEntrance(
+                                    key = "row_supporters",
+                                    index = 6,
+                                    revealedKeys = revealedKeys
+                                )
+                            ) {
+                                SettingsHairlineRow(
+                                    title = stringResource(SettingsPage.Supporters.titleRes),
+                                    subtitle = stringResource(SettingsPage.Supporters.subtitleRes),
+                                    icon = SettingsPage.Supporters.icon,
+                                    onClick = { onNavigateToPage(SettingsPage.Supporters.route) }
+                                )
+                            }
+                            SettingsRowHairline()
                         }
-                        SettingsRowHairline()
                     }
 
                     item(key = "row_tv_companion") {
@@ -671,22 +673,24 @@ fun SettingsRootScreen(
                     SettingsSectionHeader(title = stringResource(SettingsCategory.About.titleRes))
                 }
 
-                item(key = "row_help_feedback") {
-                    Box(
-                        modifier = Modifier.gpuStaggeredEntrance(
-                            key = "row_help_feedback",
-                            index = 6,
-                            revealedKeys = revealedKeys
-                        )
-                    ) {
-                        SettingsHairlineRow(
-                            title = stringResource(SettingsPage.HelpFeedback.titleRes),
-                            subtitle = stringResource(SettingsPage.HelpFeedback.subtitleRes),
-                            icon = SettingsPage.HelpFeedback.icon,
-                            onClick = { onNavigateToPage(SettingsPage.HelpFeedback.route) }
-                        )
+                if (com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) {
+                    item(key = "row_help_feedback") {
+                        Box(
+                            modifier = Modifier.gpuStaggeredEntrance(
+                                key = "row_help_feedback",
+                                index = 6,
+                                revealedKeys = revealedKeys
+                            )
+                        ) {
+                            SettingsHairlineRow(
+                                title = stringResource(SettingsPage.HelpFeedback.titleRes),
+                                subtitle = stringResource(SettingsPage.HelpFeedback.subtitleRes),
+                                icon = SettingsPage.HelpFeedback.icon,
+                                onClick = { onNavigateToPage(SettingsPage.HelpFeedback.route) }
+                            )
+                        }
+                        SettingsRowHairline()
                     }
-                    SettingsRowHairline()
                 }
 
                 item(key = "row_updates") {

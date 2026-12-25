@@ -66,6 +66,8 @@ data class SupporterMembershipSpec(
  * Shared across Mobile, Android TV, and future Desktop editions.
  */
 object SupporterConfig {
+    const val DONATIONS_ENABLED: Boolean = false
+
     const val BUY_ME_A_COFFEE_URL = "https://buymeacoffee.com/TheARCreactorGUY"
     const val KOFI_URL = "https://ko-fi.com/thearcreactorguy"
     const val KOFI_SHORT_URL = "https://ko-fi.com/X6W22CJH5X"

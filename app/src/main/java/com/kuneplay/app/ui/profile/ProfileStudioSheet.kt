@@ -579,7 +579,9 @@ fun ProfileStudioSheet(
                                     plainPin = null
                                 },
                                 reduceMotion = reduceMotion,
-                                showCosmeticsTease = !entitlements.hasAnyCosmetics && com.kuneplay.app.core.BuildConfig.IS_SIDELOAD_BUILD,
+                                showCosmeticsTease = com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED &&
+                                    !entitlements.hasAnyCosmetics &&
+                                    com.kuneplay.app.core.BuildConfig.IS_SIDELOAD_BUILD,
                                 previewProfileName = name.ifBlank { existingProfile?.name ?: "Your Profile" },
                                 onExploreGiftBox = {
                                     animateDismiss {

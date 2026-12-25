@@ -61,7 +61,9 @@ class KuneplayApp : Application(), SingletonImageLoader.Factory {
         }
         com.kuneplay.app.data.telemetry.AppCrashReporter.install(this)
         com.kuneplay.app.data.preferences.AppFontManager.restoreSync(this)
-        com.kuneplay.app.data.gifts.OfficialVaultBootstrap.registerIfPresent(this)
+        if (com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) {
+            com.kuneplay.app.data.gifts.OfficialVaultBootstrap.registerIfPresent(this)
+        }
         // Lightweight non-blocking reference wiring on main thread
         com.kuneplay.app.core.util.TmdbBridge.initDiskCache(cacheDir)
         com.kuneplay.app.core.util.TmdbMediaExtrasClient.initDiskCache(cacheDir)
@@ -107,7 +109,7 @@ class KuneplayApp : Application(), SingletonImageLoader.Factory {
             try {
                 val crashEnabled = PreferencesRepository.getInstance(this@KuneplayApp).crashReportingEnabled.first()
                 com.kuneplay.app.data.telemetry.AppCrashReporter.setEnabledSync(this@KuneplayApp, crashEnabled)
-                if (crashEnabled) {
+                if (crashEnabled && com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) {
                     com.kuneplay.app.data.telemetry.AppCrashReporter.flushPendingAsync(this@KuneplayApp)
                 }
             } catch (_: Exception) {}

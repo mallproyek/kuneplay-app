@@ -519,12 +519,14 @@ fun AppNavHost(
         }
 
         LaunchedEffect(giftManager) {
+            if (!com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) return@LaunchedEffect
             giftManager.openGiftBoxEvents.collect {
                 navController.navigateSafely("settings/gifts")
             }
         }
 
         LaunchedEffect(giftManager) {
+            if (!com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) return@LaunchedEffect
             giftManager.openSupportersWallEvents.collect {
                 navController.navigateSafely("settings/supporters")
             }
@@ -792,7 +794,9 @@ fun AppNavHost(
                 HomeScreen(
                     registry = registry,
                     liquidBackdropController = if (captureLiquidBackdrop && isHomeActiveRoute) liquidBackdropController else null,
-                    onOpenGiftBox = { navController.navigateSafely("settings/gifts") },
+                    onOpenGiftBox = if (com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) {
+                        { navController.navigateSafely("settings/gifts") }
+                    } else null,
                     onOpenRecommender = { navController.navigateSafely("recommender") },
                     modifier = Modifier
                         .fillMaxSize()
@@ -1591,10 +1595,14 @@ fun AppNavHost(
                 popEnterTransition = { EuthopiarNavTransitions.lateralPopEnter(reduceMotion) },
                 popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion) }
             ) {
-                com.kuneplay.app.ui.settings.pages.HelpAndFeedbackSettingsPage(
-                    onBack = { navController.popBackStack() },
-                    onShowMessage = { snackbarController.show(it) }
-                )
+                if (com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) {
+                    com.kuneplay.app.ui.settings.pages.HelpAndFeedbackSettingsPage(
+                        onBack = { navController.popBackStack() },
+                        onShowMessage = { snackbarController.show(it) }
+                    )
+                } else {
+                    LaunchedEffect(Unit) { navController.popBackStack() }
+                }
             }
 
             composable(
@@ -1607,8 +1615,12 @@ fun AppNavHost(
                 com.kuneplay.app.ui.settings.pages.AboutSettingsPage(
                     onBack = { navController.popBackStack() },
                     onNavigateToUpdates = { navController.navigateSafely("settings/updates") },
-                    onNavigateToSupporters = { navController.navigateSafely("settings/supporters") },
-                    onNavigateToHelpFeedback = { navController.navigateSafely("settings/help_feedback") }
+                    onNavigateToSupporters = if (com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) {
+                        { navController.navigateSafely("settings/supporters") }
+                    } else null,
+                    onNavigateToHelpFeedback = if (com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) {
+                        { navController.navigateSafely("settings/help_feedback") }
+                    } else null
                 )
             }
 
@@ -1619,11 +1631,15 @@ fun AppNavHost(
                 popEnterTransition = { EuthopiarNavTransitions.lateralPopEnter(reduceMotion) },
                 popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion) }
             ) {
-                com.kuneplay.app.ui.gifts.GiftBoxScreen(
-                    onBack = { navController.popBackStack() },
-                    onShowMessage = { snackbarController.show(it) },
-                    onOpenSupportersWall = { navController.navigateSafely("settings/supporters") }
-                )
+                if (com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) {
+                    com.kuneplay.app.ui.gifts.GiftBoxScreen(
+                        onBack = { navController.popBackStack() },
+                        onShowMessage = { snackbarController.show(it) },
+                        onOpenSupportersWall = { navController.navigateSafely("settings/supporters") }
+                    )
+                } else {
+                    LaunchedEffect(Unit) { navController.popBackStack() }
+                }
             }
 
             composable(
@@ -1633,10 +1649,14 @@ fun AppNavHost(
                 popEnterTransition = { EuthopiarNavTransitions.lateralPopEnter(reduceMotion) },
                 popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion) }
             ) {
-                com.kuneplay.app.ui.gifts.SupportersWallScreen(
-                    onBack = { navController.popBackStack() },
-                    onOpenGiftBox = { navController.navigateSafely("settings/gifts") }
-                )
+                if (com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) {
+                    com.kuneplay.app.ui.gifts.SupportersWallScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenGiftBox = { navController.navigateSafely("settings/gifts") }
+                    )
+                } else {
+                    LaunchedEffect(Unit) { navController.popBackStack() }
+                }
             }
 
             composable(

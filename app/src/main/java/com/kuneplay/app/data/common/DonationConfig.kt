@@ -7,6 +7,8 @@ import com.kuneplay.app.core.gifts.SupporterConfig
  * Desktop editions share identical provider URLs and Option A tier constants.
  */
 object DonationConfig {
+    const val DONATIONS_ENABLED: Boolean = SupporterConfig.DONATIONS_ENABLED
+
     const val BUY_ME_A_COFFEE_URL = SupporterConfig.BUY_ME_A_COFFEE_URL
     const val KOFI_URL = SupporterConfig.KOFI_URL
     const val GITHUB_SPONSORS_URL = SupporterConfig.GITHUB_SPONSORS_URL

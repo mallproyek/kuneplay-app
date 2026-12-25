@@ -7,6 +7,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -257,15 +258,31 @@ class PreferencesKeyMappingTest {
     @Test
     fun testSupportEuthopiarSettingsSearchIndexing() {
         val entries = com.kuneplay.app.ui.settings.search.getAllSettingsSearchEntries()
-        val supportEntry = entries.firstOrNull { it.id == "support_euthopiar" }
-        assertNotNull("support_euthopiar search entry must be present", supportEntry)
-        assertEquals("Support Euthopiar", supportEntry!!.title)
-        assertEquals(com.kuneplay.app.ui.settings.models.SettingsCategory.About, supportEntry.category)
-        assertEquals(com.kuneplay.app.ui.settings.models.SettingsPage.About, supportEntry.page)
-
-        val requiredKeywords = listOf("donate", "coffee", "support", "sponsor", "contribution", "tip")
-        for (kw in requiredKeywords) {
-            assertTrue("Keywords must include '$kw'", supportEntry.keywords.contains(kw))
+        val hiddenIds = listOf(
+            "creator_gifts",
+            "bmac_supporters_wall",
+            "support_euthopiar",
+            "help_bug_report",
+            "help_feature_request",
+            "help_support_ticket",
+            "help_crash_reporting"
+        )
+        if (!com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) {
+            for (hiddenId in hiddenIds) {
+                assertNull(
+                    "$hiddenId must be hidden when DONATIONS_ENABLED is false",
+                    entries.firstOrNull { it.id == hiddenId }
+                )
+            }
+            val aboutEntry = entries.firstOrNull { it.id == "about_euthopiar" }
+            assertNotNull("about_euthopiar search entry must stay visible", aboutEntry)
+            assertFalse(aboutEntry!!.description.contains("GitHub", ignoreCase = true))
+            assertNotNull("licenses search entry must stay visible", entries.firstOrNull { it.id == "licenses" })
+        } else {
+            val supportEntry = entries.firstOrNull { it.id == "support_euthopiar" }
+            assertNotNull("support_euthopiar search entry must be present", supportEntry)
+            assertEquals(com.kuneplay.app.ui.settings.models.SettingsCategory.About, supportEntry!!.category)
+            assertEquals(com.kuneplay.app.ui.settings.models.SettingsPage.About, supportEntry.page)
         }
     }
 

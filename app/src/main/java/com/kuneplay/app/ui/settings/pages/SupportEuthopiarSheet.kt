@@ -122,6 +122,10 @@ fun SupportEuthopiarSheet(
     modifier: Modifier = Modifier,
     hazeState: HazeState? = null
 ) {
+    if (!com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) {
+        androidx.compose.runtime.LaunchedEffect(Unit) { onDismiss() }
+        return
+    }
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val reduceMotion = LocalReduceMotion.current

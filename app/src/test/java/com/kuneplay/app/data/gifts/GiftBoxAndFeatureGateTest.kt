@@ -70,11 +70,17 @@ class GiftBoxAndFeatureGateTest {
             rawCode = "EUTH-7K9P-M2XQ-4VTR",
             currentUserId = null,
         )
-        assertTrue(outcome is GiftRedeemOutcome.StashedPendingSignIn)
-        assertEquals("EUTH-7K9P-M2XQ-4VTR", giftManager.pendingGiftCode.value)
+        if (!com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) {
+            assertTrue(outcome is GiftRedeemOutcome.Failed)
+            assertEquals("GIFTS_DISABLED", (outcome as GiftRedeemOutcome.Failed).errorCode)
+            assertNull(giftManager.pendingGiftCode.value)
+        } else {
+            assertTrue(outcome is GiftRedeemOutcome.StashedPendingSignIn)
+            assertEquals("EUTH-7K9P-M2XQ-4VTR", giftManager.pendingGiftCode.value)
 
-        giftManager.clearPendingGiftCode()
-        assertNull(giftManager.pendingGiftCode.value)
+            giftManager.clearPendingGiftCode()
+            assertNull(giftManager.pendingGiftCode.value)
+        }
     }
 
     @Test

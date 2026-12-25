@@ -1,5 +1,6 @@
 package com.kuneplay.app.core.telemetry
 
+import com.kuneplay.app.core.gifts.SupporterConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -150,7 +151,9 @@ object FeedbackHubClient {
     @Volatile
     private var cachedLinksAtMs: Long = 0L
 
-    suspend fun uploadCrash(report: PendingCrashReport): Boolean = withContext(Dispatchers.IO) {
+    suspend fun uploadCrash(report: PendingCrashReport): Boolean {
+        if (!SupporterConfig.DONATIONS_ENABLED) return false
+        return withContext(Dispatchers.IO) {
         runCatching {
             val payload = json.encodeToString(report)
             val request = Request.Builder()
@@ -162,12 +165,17 @@ object FeedbackHubClient {
                 resp.isSuccessful || resp.code == 400 || resp.code == 413
             }
         }.getOrDefault(false)
+        }
     }
 
     suspend fun submitFeedback(
         requestPayload: FeedbackSubmitRequest,
         accessToken: String? = null,
-    ): Result<FeedbackSubmitResponse> = withContext(Dispatchers.IO) {
+    ): Result<FeedbackSubmitResponse> {
+        if (!SupporterConfig.DONATIONS_ENABLED) {
+            return Result.failure(IllegalStateException("FEEDBACK_DISABLED"))
+        }
+        return withContext(Dispatchers.IO) {
         runCatching {
             val bodyStr = json.encodeToString(requestPayload)
             val builder = Request.Builder()
@@ -187,9 +195,14 @@ object FeedbackHubClient {
                 parsed
             }
         }
+        }
     }
 
-    suspend fun fetchMyTickets(accessToken: String): Result<List<UserSupportTicket>> = withContext(Dispatchers.IO) {
+    suspend fun fetchMyTickets(accessToken: String): Result<List<UserSupportTicket>> {
+        if (!SupporterConfig.DONATIONS_ENABLED) {
+            return Result.success(emptyList())
+        }
+        return withContext(Dispatchers.IO) {
         runCatching {
             val req = Request.Builder()
                 .url("$WORKER_BASE_URL/feedback/my-tickets")
@@ -206,13 +219,18 @@ object FeedbackHubClient {
                 parsed.items
             }
         }
+        }
     }
 
     suspend fun replyToTicket(
         ticketId: String,
         message: String,
         accessToken: String,
-    ): Result<TicketReplyItem> = withContext(Dispatchers.IO) {
+    ): Result<TicketReplyItem> {
+        if (!SupporterConfig.DONATIONS_ENABLED) {
+            return Result.failure(IllegalStateException("FEEDBACK_DISABLED"))
+        }
+        return withContext(Dispatchers.IO) {
         runCatching {
             val payload = json.encodeToString(TicketReplyRequest(message = message.trim()))
             val req = Request.Builder()
@@ -230,9 +248,13 @@ object FeedbackHubClient {
                 parsed.reply
             }
         }
+        }
     }
 
     suspend fun fetchEcosystemLinks(forceRefresh: Boolean = false): EcosystemLinks {
+        if (!SupporterConfig.DONATIONS_ENABLED) {
+            return EcosystemLinks()
+        }
         val now = System.currentTimeMillis()
         val existing = cachedLinks
         if (!forceRefresh && existing != null && (now - cachedLinksAtMs) in 0 until LINKS_CACHE_TTL_MS) {

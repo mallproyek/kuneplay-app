@@ -31,6 +31,9 @@ object SupportProviderCatalogClient {
     private var cachedAtMs: Long = 0L
 
     suspend fun fetchProviders(forceRefresh: Boolean = false): List<SupportProviderSpec> {
+        if (!SupporterConfig.DONATIONS_ENABLED) {
+            return emptyList()
+        }
         val now = System.currentTimeMillis()
         val existing = cachedProviders
         if (!forceRefresh && existing != null && (now - cachedAtMs) in 0 until CACHE_TTL_MS) {

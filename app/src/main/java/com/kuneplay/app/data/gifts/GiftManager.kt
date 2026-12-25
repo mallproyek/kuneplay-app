@@ -109,6 +109,7 @@ class GiftManager private constructor(private val context: Context) {
     val openGiftBoxEvents: SharedFlow<String?> = _openGiftBoxEvents.asSharedFlow()
 
     fun requestOpenGiftBox(code: String? = null) {
+        if (!com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) return
         _openGiftBoxEvents.tryEmit(code)
     }
 
@@ -116,6 +117,7 @@ class GiftManager private constructor(private val context: Context) {
     val openSupportersWallEvents: SharedFlow<Unit> = _openSupportersWallEvents.asSharedFlow()
 
     fun requestOpenSupportersWall() {
+        if (!com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) return
         _openSupportersWallEvents.tryEmit(Unit)
     }
 
@@ -253,6 +255,9 @@ class GiftManager private constructor(private val context: Context) {
         expectedUserId: String,
         forceRefresh: Boolean = false,
     ): Result<EntitlementSnapshot> = syncMutex.withLock {
+        if (!com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) {
+            return@withLock Result.success(EntitlementSnapshot(userId = expectedUserId))
+        }
         if (expectedUserId.isBlank()) {
             return@withLock Result.failure(IllegalStateException("GOOGLE_SIGNIN_REQUIRED"))
         }
@@ -340,6 +345,9 @@ class GiftManager private constructor(private val context: Context) {
         currentUserId: String?,
         offerGlobalEquipPrompt: Boolean = true,
     ): GiftRedeemOutcome {
+        if (!com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) {
+            return GiftRedeemOutcome.Failed("GIFTS_DISABLED", "Fitur ini sedang dinonaktifkan.")
+        }
         val trimmed = rawCode.trim()
         if (trimmed.isBlank()) {
             return GiftRedeemOutcome.Failed("INVALID_OR_EXPIRED_CODE", "Enter a gift code first.")
@@ -371,6 +379,9 @@ class GiftManager private constructor(private val context: Context) {
         currentUserId: String,
         offerGlobalEquipPrompt: Boolean = true,
     ): Result<GiftGrantRecord> {
+        if (!com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) {
+            return Result.failure(IllegalStateException("GIFTS_DISABLED"))
+        }
         val res = giftClient.unboxGift(grantId)
         if (res.isSuccess) {
             val unboxed = res.getOrThrow()
@@ -390,6 +401,9 @@ class GiftManager private constructor(private val context: Context) {
         confirmTransfer: Boolean = false,
         offerGlobalEquipPrompt: Boolean = true,
     ): Result<GiftGrantRecord> {
+        if (!com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) {
+            return Result.failure(IllegalStateException("DONATIONS_DISABLED"))
+        }
         val res = giftClient.claimBmacSupport(bmacEmail, supportId, confirmTransfer = confirmTransfer)
         if (res.isSuccess) {
             val claimed = res.getOrThrow()
@@ -408,6 +422,9 @@ class GiftManager private constructor(private val context: Context) {
         currentUserId: String,
         offerGlobalEquipPrompt: Boolean = true,
     ): Result<GiftGrantRecord> {
+        if (!com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) {
+            return Result.failure(IllegalStateException("GIFTS_DISABLED"))
+        }
         val res = giftClient.finalizeGrantChoices(grantId, selectedBySlot)
         if (res.isSuccess) {
             val finalized = res.getOrThrow()
@@ -427,12 +444,16 @@ class GiftManager private constructor(private val context: Context) {
     suspend fun refreshSupportersWall(
         giftClient: SupabaseGiftClient,
     ): Result<BmacSupportersWallResponse> {
+        if (!com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) {
+            return Result.failure(IllegalStateException("DONATIONS_DISABLED"))
+        }
         val res = giftClient.fetchBmacSupportersWall()
         res.onSuccess { wall -> _supportersWall.value = wall }
         return res
     }
 
     suspend fun stashPendingGiftCode(rawCode: String) {
+        if (!com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) return
         val clean = rawCode.trim()
         if (clean.isBlank()) return
         hasMutatedPendingCodeInSession = true
@@ -481,6 +502,7 @@ class GiftManager private constructor(private val context: Context) {
         giftClient: SupabaseGiftClient,
         keys: Collection<String>,
     ) {
+        if (!com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) return
         if (keys.isEmpty()) return
         val bridge = SupporterVaultRegistry.bridge
         if (!bridge.isOfficialBuild) return

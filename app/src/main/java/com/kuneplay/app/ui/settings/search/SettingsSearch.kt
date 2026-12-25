@@ -33,6 +33,16 @@ import com.kuneplay.app.ui.settings.models.SettingsPage
 import com.kuneplay.app.ui.settings.models.SettingsSearchEntry
 import com.kuneplay.app.ui.theme.*
 
+private val DONATION_AND_LEGACY_ENTRY_IDS = setOf(
+    "creator_gifts",
+    "bmac_supporters_wall",
+    "support_euthopiar",
+    "help_bug_report",
+    "help_feature_request",
+    "help_support_ticket",
+    "help_crash_reporting",
+)
+
 fun getAllSettingsSearchEntries(): List<SettingsSearchEntry> = listOf(
     // Playback
     SettingsSearchEntry(
@@ -368,7 +378,7 @@ fun getAllSettingsSearchEntries(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry(
         id = "about_euthopiar",
         title = "Tentang Kuneplay",
-        description = "App version, open-source licenses, GitHub repository and acknowledgments",
+        description = "Versi aplikasi, lisensi open-source, dan kredit",
         category = SettingsCategory.About,
         page = SettingsPage.About,
         keywords = listOf("about", "tentang", "version", "versi", "licenses", "lisensi", "kuneplay"),
@@ -455,7 +465,10 @@ fun getAllSettingsSearchEntries(): List<SettingsSearchEntry> = listOf(
         keywords = listOf("crash", "telemetry", "diagnostics", "stack", "logs", "privacy", "automatic"),
         icon = Icons.Outlined.Shield
     )
-)
+).filter { entry ->
+    com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED ||
+        entry.id !in DONATION_AND_LEGACY_ENTRY_IDS
+}
 
 @Composable
 fun SettingsSearchBar(

@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.kuneplay.app.R
+import com.kuneplay.app.data.common.DonationConfig
 import com.kuneplay.app.data.update.AppUpdateConfig
 import com.kuneplay.app.ui.settings.components.*
 import com.kuneplay.app.ui.theme.AppGlassTypography
@@ -109,7 +110,7 @@ fun AboutSettingsPage(
         onBack = onBack,
         modifier = modifier,
         overlay = { hazeState ->
-            if (showSupportSheet) {
+            if (DonationConfig.DONATIONS_ENABLED && showSupportSheet) {
                 SupportEuthopiarSheet(
                     onDismiss = { showSupportSheet = false },
                     hazeState = hazeState
@@ -203,21 +204,23 @@ fun AboutSettingsPage(
         // Section 1: Community & Source
         OpenSettingsSectionHeader(title = "Community & Source")
 
-        OpenSettingsRow(
-            title = "Support Euthopiar",
-            subtitle = "Support via Ko-fi, Buy Me a Coffee, or GitHub Sponsors to keep Euthopiar free",
-            onClick = { showSupportSheet = true },
-            trailingContent = {
-                Icon(
-                    imageVector = Icons.Outlined.ChevronRight,
-                    contentDescription = null,
-                    tint = SettingsTokens.TextWhite42,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        )
+        if (DonationConfig.DONATIONS_ENABLED) {
+            OpenSettingsRow(
+                title = "Support Euthopiar",
+                subtitle = "Support via Ko-fi, Buy Me a Coffee, or GitHub Sponsors to keep Euthopiar free",
+                onClick = { showSupportSheet = true },
+                trailingContent = {
+                    Icon(
+                        imageVector = Icons.Outlined.ChevronRight,
+                        contentDescription = null,
+                        tint = SettingsTokens.TextWhite42,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            )
+        }
 
-        if (onNavigateToHelpFeedback != null) {
+        if (DonationConfig.DONATIONS_ENABLED && onNavigateToHelpFeedback != null) {
             OpenSettingsRow(
                 title = "Help & Feedback",
                 subtitle = "Report bugs, suggest features, open private tickets & manage crash logs",
@@ -233,7 +236,7 @@ fun AboutSettingsPage(
             )
         }
 
-        if (onNavigateToSupporters != null) {
+        if (DonationConfig.DONATIONS_ENABLED && onNavigateToSupporters != null) {
             OpenSettingsRow(
                 title = "Supporters Wall",
                 subtitle = "Members and donators supporting Euthopiar",
@@ -263,19 +266,21 @@ fun AboutSettingsPage(
             }
         )
 
-        OpenSettingsRow(
-            title = "GitHub Repository",
-            subtitle = "Source code, issue tracking & release notes",
-            onClick = { openUrl(AppUpdateConfig.GITHUB_REPO_URL) },
-            trailingContent = {
-                Icon(
-                    imageVector = Icons.Outlined.ChevronRight,
-                    contentDescription = null,
-                    tint = SettingsTokens.TextWhite42,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        )
+        if (DonationConfig.DONATIONS_ENABLED) {
+            OpenSettingsRow(
+                title = "GitHub Repository",
+                subtitle = "Source code, issue tracking & release notes",
+                onClick = { openUrl(AppUpdateConfig.GITHUB_REPO_URL) },
+                trailingContent = {
+                    Icon(
+                        imageVector = Icons.Outlined.ChevronRight,
+                        contentDescription = null,
+                        tint = SettingsTokens.TextWhite42,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            )
+        }
 
         OpenSettingsRow(
             title = "Open-Source Licenses",
@@ -356,12 +361,14 @@ fun AboutSettingsPage(
                     "KotlinX Coroutines & Serialization" to "JetBrains s.r.o. — Apache License 2.0",
                     "OkHttp HTTP/3 Client" to "Square, Inc. — Apache License 2.0"
                 ),
-                secondaryActionText = "View on GitHub",
-                onSecondaryAction = {
-                    try {
-                        openUrl("${AppUpdateConfig.GITHUB_REPO_URL}/blob/main/LICENSE")
-                    } catch (_: Exception) {}
-                },
+                secondaryActionText = if (DonationConfig.DONATIONS_ENABLED) "View on GitHub" else null,
+                onSecondaryAction = if (DonationConfig.DONATIONS_ENABLED) {
+                    {
+                        try {
+                            openUrl("${AppUpdateConfig.GITHUB_REPO_URL}/blob/main/LICENSE")
+                        } catch (_: Exception) {}
+                    }
+                } else null,
                 primaryActionText = "Close",
                 onDismiss = { showLicensesDialog = false },
                 reduceMotion = reduceMotion
@@ -381,12 +388,14 @@ fun AboutSettingsPage(
                     "Direct Cloud Auth" to "Credentials connect point-to-point to Trakt, Simkl, and Debrid over HTTPS.",
                     "On-Device Isolated Storage" to "API keys and preferences stay in sandboxed DataStore storage."
                 ),
-                secondaryActionText = "Read PRIVACY.md",
-                onSecondaryAction = {
-                    try {
-                        openUrl("${AppUpdateConfig.GITHUB_REPO_URL}/blob/main/PRIVACY.md")
-                    } catch (_: Exception) {}
-                },
+                secondaryActionText = if (DonationConfig.DONATIONS_ENABLED) "Read PRIVACY.md" else null,
+                onSecondaryAction = if (DonationConfig.DONATIONS_ENABLED) {
+                    {
+                        try {
+                            openUrl("${AppUpdateConfig.GITHUB_REPO_URL}/blob/main/PRIVACY.md")
+                        } catch (_: Exception) {}
+                    }
+                } else null,
                 primaryActionText = "Got it",
                 onDismiss = { showPrivacyDialog = false },
                 reduceMotion = reduceMotion
@@ -402,8 +411,8 @@ private fun AboutGlassInfoDialog(
     subtitle: String,
     intro: String,
     items: List<Pair<String, String>>,
-    secondaryActionText: String,
-    onSecondaryAction: () -> Unit,
+    secondaryActionText: String? = null,
+    onSecondaryAction: (() -> Unit)? = null,
     primaryActionText: String,
     onDismiss: () -> Unit,
     reduceMotion: Boolean
@@ -548,11 +557,13 @@ private fun AboutGlassInfoDialog(
                         horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12, Alignment.End),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        SettingsPillButton(
-                            text = secondaryActionText,
-                            isSolidWhite = false,
-                            onClick = onSecondaryAction
-                        )
+                        if (secondaryActionText != null && onSecondaryAction != null) {
+                            SettingsPillButton(
+                                text = secondaryActionText,
+                                isSolidWhite = false,
+                                onClick = onSecondaryAction
+                            )
+                        }
 
                         SettingsPillButton(
                             text = primaryActionText,

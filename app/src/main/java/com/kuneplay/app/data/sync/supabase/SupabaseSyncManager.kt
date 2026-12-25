@@ -1705,6 +1705,7 @@ class SupabaseSyncManager private constructor(
         userId: String,
         forceRefresh: Boolean
     ) {
+        if (!com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) return
         try {
             val giftManager = com.kuneplay.app.data.gifts.GiftManager.getInstance(context)
             val stashedCode = giftManager.pendingGiftCode.value

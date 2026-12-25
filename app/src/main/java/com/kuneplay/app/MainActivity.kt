@@ -440,12 +440,15 @@ class MainActivity : ComponentActivity() {
             uri.host?.endsWith("workers.dev", ignoreCase = true) == true &&
             (uri.path == "/gift" || uri.path?.startsWith("/gift/") == true)
         if (isCustomGiftUri || isWebGiftUri) {
+            intent.data = null
+            if (!com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) {
+                return
+            }
             val rawSeg = uri.pathSegments
                 ?.lastOrNull { !it.equals("gift", ignoreCase = true) && it.isNotBlank() }
                 ?: uri.getQueryParameter("code")
                 ?: ""
             val normalizedCode = com.kuneplay.app.core.gifts.CosmeticSanitizer.normalizeGiftCode(rawSeg)
-            intent.data = null
             val gm = com.kuneplay.app.data.gifts.GiftManager.getInstance(applicationContext)
             lifecycleScope.launch(Dispatchers.IO) {
                 if (normalizedCode.isNotBlank()) {
