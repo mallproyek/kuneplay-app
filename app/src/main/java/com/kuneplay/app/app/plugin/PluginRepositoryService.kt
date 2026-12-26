@@ -50,6 +50,9 @@ class PluginRepositoryService(
      * Downloads and installs all plugins from a specific repository manifest URL.
      */
     suspend fun installAllFromRepo(repoUrl: String): Int = withContext(Dispatchers.IO) {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.MANAGE_PLUGINS)) {
+            return@withContext -1
+        }
         try {
             val res = storage.addRepository(repoUrl)
             if (res.isSuccess) {
@@ -163,6 +166,9 @@ class PluginRepositoryService(
      * Installs a local JavaScript scraper (.js) selected by the user via file picker.
      */
     suspend fun installFromUri(uri: Uri): Result<PluginManifest> = withContext(Dispatchers.IO) {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.MANAGE_PLUGINS)) {
+            return@withContext Result.failure(IllegalStateException(com.kuneplay.app.data.auth.ProtectedAction.MANAGE_PLUGINS.message))
+        }
         try {
             val content = context.contentResolver.openInputStream(uri)?.use {
                 it.bufferedReader().readText()
@@ -184,6 +190,9 @@ class PluginRepositoryService(
      * Uninstalls a JavaScript provider scraper by ID.
      */
     suspend fun uninstallPlugin(pluginId: String): Boolean = withContext(Dispatchers.IO) {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.MANAGE_PLUGINS)) {
+            return@withContext false
+        }
         try {
             storage.deleteScraper(pluginId)
             true
@@ -196,6 +205,9 @@ class PluginRepositoryService(
      * Removes a repository, cascade-purging its installed plugins, files, and preferences atomically.
      */
     suspend fun removeRepository(repoUrl: String) = withContext(Dispatchers.IO) {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.MANAGE_PLUGINS)) {
+            return@withContext
+        }
         try {
             storage.removeRepository(repoUrl)
             preferencesRepository.removeRepositoryUrl(repoUrl)
@@ -208,6 +220,9 @@ class PluginRepositoryService(
      * Toggles a plugin enabled/disabled state.
      */
     suspend fun setPluginEnabled(manifest: PluginManifest, enabled: Boolean) = withContext(Dispatchers.IO) {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.MANAGE_PLUGINS)) {
+            return@withContext
+        }
         storage.toggleScraper(manifest.id, enabled)
         preferencesRepository.setPluginDisabled(manifest.name, !enabled)
     }

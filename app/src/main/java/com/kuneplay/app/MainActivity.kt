@@ -90,22 +90,24 @@ class MainActivity : ComponentActivity() {
 
     private fun prepareSplashPlayerIfNeeded() {
         if (splashPlayer != null) return
-        splashPlayer = ExoPlayer.Builder(applicationContext)
-            .build()
-            .apply {
-                setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus = */ false)
-                setMediaItem(
-                    MediaItem.fromUri(
-                        Uri.parse("android.resource://$packageName/${R.raw.kuneplay_splash}")
+        splashPlayer = runCatching {
+            ExoPlayer.Builder(applicationContext)
+                .build()
+                .apply {
+                    setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus = */ false)
+                    setMediaItem(
+                        MediaItem.fromUri(
+                            Uri.parse("android.resource://$packageName/${R.raw.kuneplay_splash}")
+                        )
                     )
-                )
-                playWhenReady = false
-                prepare()
-            }
+                    playWhenReady = false
+                    prepare()
+                }
+        }.getOrNull()
     }
 
     private fun releaseSplashPlayer() {
-        splashPlayer?.release()
+        runCatching { splashPlayer?.release() }
         splashPlayer = null
     }
 
@@ -250,8 +252,8 @@ class MainActivity : ComponentActivity() {
                             releaseSplashPlayer()
                             com.kuneplay.app.ui.splash.AppLaunchCoordinator.notifyIgnitionFinished()
                         } else {
-                            // Safety watchdog prevents any OS frame/animator stall from holding a black splash curtain.
-                            delay(com.kuneplay.app.ui.splash.AppIgnitionTokens.OpticalHoldSafetyCeilingMs + 2_500L)
+                            // Safety watchdog prevents any OS/emulator frame stall from holding a black splash curtain.
+                            delay(minOf(com.kuneplay.app.ui.splash.AppIgnitionTokens.OpticalHoldSafetyCeilingMs + 2_500L, 4_500L))
                             hasShownSplashInProcess = true
                             releaseSplashPlayer()
                             com.kuneplay.app.ui.splash.AppLaunchCoordinator.notifyIgnitionFinished()
@@ -450,8 +452,61 @@ class MainActivity : ComponentActivity() {
             configuredGiftHost.isNotBlank() &&
             uri.host.equals(configuredGiftHost, ignoreCase = true) &&
             isGiftOrDonationPath
+        val isPasswordResetUri = uri.scheme?.equals("kuneplay", ignoreCase = true) == true &&
+            uri.host.equals("auth", ignoreCase = true) &&
+            uri.path?.startsWith("/reset-password") == true
+        if (isPasswordResetUri) {
+            intent.data = null
+            // Supabase sends recovery tokens either in URL fragment (#access_token=...) or query params (?token_hash=...).
+            val fragmentParams = uri.encodedFragment.orEmpty()
+                .split("&")
+                .mapNotNull { pair ->
+                    val idx = pair.indexOf('=')
+                    if (idx <= 0) null else {
+                        val k = java.net.URLDecoder.decode(pair.substring(0, idx), "UTF-8")
+                        val v = java.net.URLDecoder.decode(pair.substring(idx + 1), "UTF-8")
+                        k to v
+                    }
+                }
+                .toMap()
+            val errorDesc = fragmentParams["error_description"] ?: uri.getQueryParameter("error_description")
+            if (!errorDesc.isNullOrBlank()) {
+                com.kuneplay.app.data.auth.AuthAccessGate.setStatusBanner(
+                    "Tautan reset kata sandi tidak valid atau sudah kedaluwarsa. Silakan minta tautan baru."
+                )
+                return
+            }
+            val accessToken = fragmentParams["access_token"] ?: uri.getQueryParameter("access_token")
+            val refreshToken = fragmentParams["refresh_token"] ?: uri.getQueryParameter("refresh_token")
+            val expiresIn = (fragmentParams["expires_in"] ?: uri.getQueryParameter("expires_in"))?.toLongOrNull() ?: 3600L
+            val tokenHash = uri.getQueryParameter("token_hash") ?: fragmentParams["token_hash"]
+            lifecycleScope.launch(Dispatchers.IO) {
+                val res = com.kuneplay.app.data.sync.supabase.SupabaseSyncManager
+                    .getInstance(applicationContext)
+                    .handleRecoveryDeepLink(
+                        accessToken = accessToken,
+                        refreshToken = refreshToken,
+                        expiresIn = expiresIn,
+                        tokenHash = tokenHash
+                    )
+                if (res.isFailure) {
+                    com.kuneplay.app.data.auth.AuthAccessGate.setStatusBanner(
+                        res.exceptionOrNull()?.message
+                            ?: "Tautan reset kata sandi tidak valid atau sudah kedaluwarsa."
+                    )
+                }
+            }
+            return
+        }
+
         if (isCustomGiftUri || isWebGiftUri) {
             intent.data = null
+            if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(
+                    com.kuneplay.app.data.auth.ProtectedAction.EDIT_SETTINGS
+                )
+            ) {
+                return
+            }
             if (!com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) {
                 return
             }
@@ -478,6 +533,13 @@ class MainActivity : ComponentActivity() {
             uri.host.equals("auth", ignoreCase = true) &&
             uri.path?.startsWith("/simkl") == true
         ) {
+            if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(
+                    com.kuneplay.app.data.auth.ProtectedAction.EDIT_SETTINGS
+                )
+            ) {
+                intent.data = null
+                return
+            }
             val code = uri.getQueryParameter("code")
             if (!code.isNullOrBlank() && lastHandledOAuthCode != "simkl:$code") {
                 lastHandledOAuthCode = "simkl:$code"
@@ -518,6 +580,13 @@ class MainActivity : ComponentActivity() {
             uri.host?.equals("localhost", ignoreCase = true) == true)
 
         if (isTrakt) {
+            if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(
+                    com.kuneplay.app.data.auth.ProtectedAction.EDIT_SETTINGS
+                )
+            ) {
+                intent.data = null
+                return
+            }
             val oauthError = uri.getQueryParameter("error")
             if (!oauthError.isNullOrBlank()) {
                 val errorDesc = uri.getQueryParameter("error_description")

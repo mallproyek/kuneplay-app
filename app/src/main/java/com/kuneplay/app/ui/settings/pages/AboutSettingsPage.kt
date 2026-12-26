@@ -101,8 +101,10 @@ fun AboutSettingsPage(
     }
 
     fun openUrl(url: String) {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-        context.startActivity(intent)
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            context.startActivity(intent)
+        }
     }
 
     SettingsScaffold(
@@ -346,6 +348,41 @@ fun AboutSettingsPage(
             }
         )
 
+        // Section 3: Atribusi Data (TMDB)
+        OpenSettingsSectionHeader(title = "Atribusi Data")
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = Dimens.spacing12)
+                .clip(ShapeM)
+                .background(EuthopiarColors.SurfaceLow.copy(alpha = 0.72f))
+                .border(
+                    width = Dimens.HairlineWidth,
+                    color = EuthopiarColors.HairlineBorder,
+                    shape = ShapeM
+                )
+                .padding(Dimens.spacing16),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.ic_tmdb_logo),
+                contentDescription = stringResource(id = R.string.tmdb_logo_cd),
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .width(74.dp)
+                    .height(32.dp)
+            )
+            Text(
+                text = stringResource(id = R.string.tmdb_attribution_notice),
+                style = AppTypography.bodySmall.copy(
+                    color = EuthopiarColors.TextWhite72
+                ),
+                modifier = Modifier.weight(1f)
+            )
+        }
+
         // In-App Open-Source Licenses Glass Dialog
         if (showLicensesDialog) {
             AboutGlassInfoDialog(
@@ -354,6 +391,7 @@ fun AboutSettingsPage(
                 subtitle = "Pustaka Pihak Ketiga & Pemberitahuan",
                 intro = "Dibangun menggunakan perangkat lunak sumber terbuka berlisensi Apache 2.0 dan MIT:",
                 items = listOf(
+                    "TMDB API" to stringResource(id = R.string.tmdb_attribution_notice),
                     "Jetpack Compose & Material 3" to "Google LLC — Apache License 2.0",
                     "Media3 ExoPlayer v1.5" to "Google LLC — Apache License 2.0",
                     "Haze Glass Blur Library" to "Chris Banes — Apache License 2.0",

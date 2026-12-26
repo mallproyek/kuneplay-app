@@ -35,6 +35,8 @@ class SubDlClient(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
+    fun isConfigured(): Boolean = apiKey.isNotBlank()
+
     suspend fun searchSubtitles(
         tmdbId: String? = null,
         imdbId: String? = null,
@@ -43,6 +45,11 @@ class SubDlClient(
         episode: Int? = null,
         language: String = "en"
     ): Result<List<SubtitleTrack>> = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank()) {
+            return@withContext Result.failure(
+                IllegalStateException("Subtitle SubDL belum dikonfigurasi (SUBDL_API_KEY belum diisi).")
+            )
+        }
         try {
             val urlBuilder = StringBuilder("https://api.subdl.com/api/v1/subtitles?api_key=$apiKey")
             if (!tmdbId.isNullOrBlank()) urlBuilder.append("&tmdb_id=$tmdbId")
@@ -84,6 +91,7 @@ class SubDlClient(
 
     companion object {
         val DEFAULT_API_KEY: String = BuildConfig.SUBDL_API_KEY
+        fun isConfigured(): Boolean = DEFAULT_API_KEY.isNotBlank()
 
         @Volatile
         private var instance: SubDlClient? = null

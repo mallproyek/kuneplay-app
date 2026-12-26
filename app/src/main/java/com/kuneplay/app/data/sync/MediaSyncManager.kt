@@ -618,7 +618,7 @@ class MediaSyncManager private constructor(
         target: TrackerSyncTarget,
         force: Boolean
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        if (!isTrackerSyncAllowed()) {
+        if (com.kuneplay.app.data.auth.AuthAccessGate.isGuestMode() || !isTrackerSyncAllowed()) {
             return@withContext Result.success(Unit)
         }
 

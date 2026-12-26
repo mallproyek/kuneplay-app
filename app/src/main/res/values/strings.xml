@@ -1013,4 +1013,6 @@
     <string name="catalog_addon_top_series">Top Rated Series</string>
     <string name="catalog_addon_popular_anime">Popular Anime</string>
     <!-- End Home Screen Catalog & Widget Localization -->
+    <string name="tmdb_logo_cd">Logo TMDB</string>
+    <string name="tmdb_attribution_notice">Produk ini memakai TMDB API tetapi tidak didukung atau disertifikasi oleh TMDB.</string>
 </resources>

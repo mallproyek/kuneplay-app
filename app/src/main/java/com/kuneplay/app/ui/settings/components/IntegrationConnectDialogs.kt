@@ -238,14 +238,15 @@ fun TraktConnectDialog(
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val coroutineScope = rememberCoroutineScope()
+    var localConfigError by remember { mutableStateOf<String?>(null) }
 
     val spec = remember {
         OAuthTrackerDialogSpec(
             trackerName = "Trakt",
             subtitle = "OAuth 2.0 PKCE",
             browserHelperCopy = "Masuk ke Trakt di browser untuk kembali otomatis dan mengizinkan Kuneplay.",
-            inputLabel = "Or paste redirect URL / code",
-            inputPlaceholder = "Paste redirect URL or code…",
+            inputLabel = "Atau tempel URL redirect / kode",
+            inputPlaceholder = "Tempel URL redirect atau kode…",
             accentColor = Color(0xFFED1C24),
             headerBrandMark = { TraktBrandWordmark(emblemSize = Dimens.iconM) }
         )
@@ -255,13 +256,20 @@ fun TraktConnectDialog(
         spec = spec,
         hazeState = hazeState,
         isValidating = isTraktValidating,
-        authError = traktAuthError,
+        authError = localConfigError ?: traktAuthError,
         onLaunchBrowser = {
-            val authUrl = TraktClient.getInstance().getAuthorizationUrl()
+            localConfigError = null
+            val client = TraktClient.getInstance()
+            val authUrl = client.getAuthorizationUrl()
             if (authUrl.isBlank()) {
+                localConfigError = if (TraktClient.DEFAULT_CLIENT_ID.isBlank()) {
+                    "Integrasi Trakt belum dikonfigurasi (TRAKT_CLIENT_ID belum diisi)."
+                } else {
+                    "Redirect URI Trakt belum dikonfigurasi (TRAKT_REDIRECT_URI belum diisi)."
+                }
                 return@OAuthTrackerConnectDialog
             }
-            val verifier = TraktClient.getInstance().pendingCodeVerifier
+            val verifier = client.pendingCodeVerifier
             if (!verifier.isNullOrBlank()) {
                 context.getSharedPreferences("trakt_auth_prefs", Context.MODE_PRIVATE)
                     .edit()
@@ -272,10 +280,14 @@ fun TraktConnectDialog(
                 }
             }
             runCatching { uriHandler.openUri(authUrl) }
+                .onFailure { localConfigError = "Tidak dapat membuka browser untuk autentikasi Trakt." }
         },
         onDismiss = onDismiss,
         onConnect = onConnect,
-        onClearError = onClearError
+        onClearError = {
+            localConfigError = null
+            onClearError()
+        }
     )
 }
 
@@ -291,14 +303,15 @@ fun SimklConnectDialog(
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val coroutineScope = rememberCoroutineScope()
+    var localConfigError by remember { mutableStateOf<String?>(null) }
 
     val spec = remember {
         OAuthTrackerDialogSpec(
             trackerName = "Simkl",
             subtitle = "OAuth 2.0 PKCE",
-            browserHelperCopy = "Authorize Simkl in your browser to return automatically with your session.",
-            inputLabel = "Or paste redirect URL / code",
-            inputPlaceholder = "Paste redirect URL or code…",
+            browserHelperCopy = "Masuk ke Simkl di browser untuk kembali otomatis dengan sesi Anda.",
+            inputLabel = "Atau tempel URL redirect / kode",
+            inputPlaceholder = "Tempel URL redirect atau kode…",
             accentColor = Color(0xFF38BDF8),
             headerBrandMark = { SimklGradientWordmark(height = 17.dp) }
         )
@@ -308,13 +321,16 @@ fun SimklConnectDialog(
         spec = spec,
         hazeState = hazeState,
         isValidating = isSimklValidating,
-        authError = simklAuthError,
+        authError = localConfigError ?: simklAuthError,
         onLaunchBrowser = {
-            val authUrl = SimklClient.getInstance().getAuthorizationUrl()
+            localConfigError = null
+            val client = SimklClient.getInstance()
+            val authUrl = client.getAuthorizationUrl()
             if (authUrl.isBlank()) {
+                localConfigError = "Integrasi Simkl belum dikonfigurasi (SIMKL_CLIENT_ID belum diisi)."
                 return@OAuthTrackerConnectDialog
             }
-            val verifier = SimklClient.getInstance().pendingCodeVerifier
+            val verifier = client.pendingCodeVerifier
             if (!verifier.isNullOrBlank()) {
                 context.getSharedPreferences("simkl_auth_prefs", Context.MODE_PRIVATE)
                     .edit()
@@ -325,10 +341,14 @@ fun SimklConnectDialog(
                 }
             }
             runCatching { uriHandler.openUri(authUrl) }
+                .onFailure { localConfigError = "Tidak dapat membuka browser untuk autentikasi Simkl." }
         },
         onDismiss = onDismiss,
         onConnect = onConnect,
-        onClearError = onClearError
+        onClearError = {
+            localConfigError = null
+            onClearError()
+        }
     )
 }
 

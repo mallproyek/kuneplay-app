@@ -208,10 +208,13 @@ class SimklClient(
      * Endpoint: https://simkl.com/oauth2/authorize
      * Default redirect URI is "kuneplay://auth/simkl".
      */
+    fun isConfigured(): Boolean = clientId.isNotBlank()
+
     fun getAuthorizationUrl(
         redirectUri: String = REDIRECT_URI,
         state: String? = null
     ): String {
+        if (clientId.isBlank() || redirectUri.isBlank()) return ""
         val randomBytes = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
         val verifier = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes)
         pendingCodeVerifier = verifier
@@ -241,7 +244,8 @@ class SimklClient(
         redirectUri: String = REDIRECT_URI,
         codeVerifier: String? = null
     ): Result<SimklTokenResponse> = withContext(Dispatchers.IO) {
-        if (code.isBlank()) return@withContext Result.failure(IllegalArgumentException("Code cannot be blank"))
+        if (code.isBlank()) return@withContext Result.failure(IllegalArgumentException("Kode otorisasi Simkl tidak boleh kosong."))
+        if (clientId.isBlank()) return@withContext Result.failure(IllegalStateException("Simkl belum dikonfigurasi (SIMKL_CLIENT_ID belum diisi)."))
         try {
             val verifier = codeVerifier ?: pendingCodeVerifier
             val body = mutableMapOf<String, String>(

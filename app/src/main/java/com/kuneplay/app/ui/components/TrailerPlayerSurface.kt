@@ -115,6 +115,19 @@ fun TrailerPlayerSurface(
     onPlaybackFailure: (() -> Unit)? = null,
     onCloseVideo: (() -> Unit)? = null
 ) {
+    if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(
+            com.kuneplay.app.data.auth.ProtectedAction.PLAY_TRAILER,
+            showPrompt = false
+        )
+    ) {
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            com.kuneplay.app.data.auth.AuthAccessGate.notifySignInRequired(
+                com.kuneplay.app.data.auth.ProtectedAction.PLAY_TRAILER
+            )
+            onCloseVideo?.invoke()
+        }
+        return
+    }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 

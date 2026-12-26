@@ -46,20 +46,22 @@ fun KuneplaySplash(
     val finish by rememberUpdatedState(onIgnitionFinished)
 
     val ownsPlayer = prewarmedPlayer == null
-    val player = remember(prewarmedPlayer) {
-        prewarmedPlayer ?: ExoPlayer.Builder(context.applicationContext).build().apply {
-            setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus = */ false)
-            setMediaItem(
-                MediaItem.fromUri(
-                    Uri.parse("android.resource://${context.packageName}/${R.raw.kuneplay_splash}")
+    val player: ExoPlayer? = remember(prewarmedPlayer) {
+        prewarmedPlayer ?: runCatching {
+            ExoPlayer.Builder(context.applicationContext).build().apply {
+                setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus = */ false)
+                setMediaItem(
+                    MediaItem.fromUri(
+                        Uri.parse("android.resource://${context.packageName}/${R.raw.kuneplay_splash}")
+                    )
                 )
-            )
-            playWhenReady = false
-            prepare()
-        }
+                playWhenReady = false
+                prepare()
+            }
+        }.getOrNull()
     }
 
-    var isReady by remember(player) { mutableStateOf(player.playbackState == Player.STATE_READY) }
+    var isReady by remember(player) { mutableStateOf(player?.playbackState == Player.STATE_READY) }
     var isFirstFrameRendered by remember(player) { mutableStateOf(false) }
     var hasPlaybackStarted by remember(player) { mutableStateOf(false) }
     var hasPlaybackEnded by remember(player) { mutableStateOf(false) }
@@ -88,65 +90,89 @@ fun KuneplaySplash(
     }
 
     fun tryStartPlayback() {
+        val activePlayer = player ?: return
         if (isReady && isFirstFrameRendered && !hasPlaybackStarted && !hasFinished) {
             hasPlaybackStarted = true
-            player.playWhenReady = true
-            player.play()
+            runCatching {
+                activePlayer.playWhenReady = true
+                activePlayer.play()
+            }.onFailure { finishImmediately() }
+        }
+    }
+
+    // If ExoPlayer fails to initialize or emulator software decoder stalls before first frame,
+    // dismiss the black splash curtain promptly so the app preview renders immediately.
+    LaunchedEffect(player) {
+        if (player == null) {
+            finishImmediately()
+            return@LaunchedEffect
+        }
+        kotlinx.coroutines.delay(3_000L)
+        if (!isFirstFrameRendered && !hasFinished) {
+            finishImmediately()
         }
     }
 
     DisposableEffect(player) {
-        val listener = object : Player.Listener {
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                when (playbackState) {
-                    Player.STATE_READY -> {
-                        isReady = true
-                        tryStartPlayback()
-                    }
-                    Player.STATE_ENDED -> {
-                        if (reduceMotion) {
-                            finishImmediately()
-                        } else {
-                            hasPlaybackEnded = true
+        val activePlayer = player
+        if (activePlayer == null) {
+            onDispose { }
+        } else {
+            val listener = object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    when (playbackState) {
+                        Player.STATE_READY -> {
+                            isReady = true
+                            tryStartPlayback()
+                        }
+                        Player.STATE_ENDED -> {
+                            if (reduceMotion) {
+                                finishImmediately()
+                            } else {
+                                hasPlaybackEnded = true
+                            }
                         }
                     }
                 }
-            }
 
-            override fun onRenderedFirstFrame() {
-                isFirstFrameRendered = true
-                tryStartPlayback()
-            }
+                override fun onRenderedFirstFrame() {
+                    isFirstFrameRendered = true
+                    tryStartPlayback()
+                }
 
-            override fun onPlayerError(error: PlaybackException) {
-                finishImmediately()
+                override fun onPlayerError(error: PlaybackException) {
+                    finishImmediately()
+                }
             }
-        }
-        player.addListener(listener)
-        if (player.playbackState == Player.STATE_IDLE) {
-            player.prepare()
-        } else if (player.playbackState == Player.STATE_READY) {
-            isReady = true
-            tryStartPlayback()
-        } else if (player.playbackState == Player.STATE_ENDED) {
-            if (reduceMotion) finishImmediately() else hasPlaybackEnded = true
-        }
-        onDispose {
-            player.removeListener(listener)
-            if (ownsPlayer) {
-                player.release()
+            activePlayer.addListener(listener)
+            runCatching {
+                if (activePlayer.playbackState == Player.STATE_IDLE) {
+                    activePlayer.prepare()
+                } else if (activePlayer.playbackState == Player.STATE_READY) {
+                    isReady = true
+                    tryStartPlayback()
+                } else if (activePlayer.playbackState == Player.STATE_ENDED) {
+                    if (reduceMotion) finishImmediately() else hasPlaybackEnded = true
+                }
+            }.onFailure { finishImmediately() }
+            onDispose {
+                runCatching { activePlayer.removeListener(listener) }
+                if (ownsPlayer) {
+                    runCatching { activePlayer.release() }
+                }
             }
         }
     }
 
     // Sync splash tail fade and Home reveal smoothly via AppLaunchCoordinator.
-    LaunchedEffect(hasPlaybackStarted, hasPlaybackEnded, reduceMotion) {
+    LaunchedEffect(player, hasPlaybackStarted, hasPlaybackEnded, reduceMotion) {
+        val activePlayer = player ?: return@LaunchedEffect
         if (hasFinished) return@LaunchedEffect
 
         if (hasPlaybackStarted && !hasPlaybackEnded && !reduceMotion) {
             while (isActive && !hasFinished && !hasPlaybackEnded) {
-                val duration = player.duration
-                val position = player.currentPosition
+                val duration = activePlayer.duration
+                val position = activePlayer.currentPosition
                 if (duration != C.TIME_UNSET && duration > 0L) {
                     val remaining = (duration - position).coerceAtLeast(0L)
                     if (remaining <= SPLASH_REVEAL_WINDOW_MS) {
@@ -182,6 +208,8 @@ fun KuneplaySplash(
             finishImmediately()
         }
     }
+
+    if (player == null || hasFinished) return
 
     val showVideoFrame = isReady && isFirstFrameRendered
 

@@ -58,6 +58,29 @@ data class SupabaseIdTokenRequest(
 )
 
 @Serializable
+data class SupabaseEmailAuthRequest(
+    val email: String,
+    val password: String,
+    val data: Map<String, String>? = null
+)
+
+@Serializable
+data class SupabaseRecoverPasswordRequest(
+    val email: String
+)
+
+@Serializable
+data class SupabaseUpdatePasswordRequest(
+    val password: String
+)
+
+@Serializable
+data class SupabaseVerifyTokenHashRequest(
+    @SerialName("token_hash") val tokenHash: String,
+    val type: String = "recovery"
+)
+
+@Serializable
 data class SupabaseRefreshTokenRequest(
     @SerialName("refresh_token") val refreshToken: String
 )
@@ -72,7 +95,16 @@ data class SupabaseSession(
     val email: String?,
     val displayName: String?,
     val avatarUrl: String?
-)
+) {
+    fun isExpired(nowMs: Long = System.currentTimeMillis(), marginMs: Long = 0L): Boolean {
+        return accessToken.isBlank() || nowMs >= (expiresAtMs - marginMs)
+    }
+}
+
+sealed class SupabaseSignUpResult {
+    data class Authenticated(val session: SupabaseSession) : SupabaseSignUpResult()
+    data class ConfirmationRequired(val email: String) : SupabaseSignUpResult()
+}
 
 @Serializable
 data class CloudPlaybackItem(

@@ -224,6 +224,9 @@ class PlaylistRepository private constructor(private val context: Context) {
 
     fun createPlaylist(title: String, initialItems: List<PlaylistItem> = emptyList(), syncToRemote: Boolean = true): Playlist {
         val cleanTitle = title.replace('+', ' ').trim().ifBlank { "New Playlist" }
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.EDIT_PLAYLIST)) {
+            return Playlist(id = "", title = cleanTitle, items = emptyList())
+        }
         val cleanedInitialItems = initialItems.map {
             it.copy(title = it.title.replace('+', ' ').trim(), episodeTitle = it.episodeTitle?.replace('+', ' ')?.trim())
         }
@@ -253,6 +256,7 @@ class PlaylistRepository private constructor(private val context: Context) {
     }
 
     fun deletePlaylist(playlistId: String) {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.EDIT_PLAYLIST)) return
         val now = System.currentTimeMillis()
         updatePlaylistsState { current ->
             current.map {
@@ -276,6 +280,7 @@ class PlaylistRepository private constructor(private val context: Context) {
     }
 
     fun addItemToPlaylist(playlistId: String, item: PlaylistItem, syncToRemote: Boolean = true) {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.EDIT_PLAYLIST)) return
         val now = System.currentTimeMillis()
         val cleanItem = item.copy(
             title = item.title.replace('+', ' ').trim(),
@@ -330,6 +335,7 @@ class PlaylistRepository private constructor(private val context: Context) {
     }
 
     fun removeItemFromPlaylist(playlistId: String, itemKey: String) {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.EDIT_PLAYLIST)) return
         val now = System.currentTimeMillis()
         val cleanKey = itemKey.trim()
         updatePlaylistsState { list ->
@@ -361,6 +367,7 @@ class PlaylistRepository private constructor(private val context: Context) {
     }
 
     fun updateLastPlayed(playlistId: String) {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.PLAY_VIDEO)) return
         val now = System.currentTimeMillis()
         updatePlaylistsState { list ->
             list.map {

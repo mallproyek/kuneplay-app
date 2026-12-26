@@ -77,7 +77,12 @@ class SupabaseRestClient(
         encodeUniformPostgrestBatch(items, serializer).toString()
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
+    fun isConfigured(): Boolean = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
+
     private suspend fun buildAuthorizedRequest(builder: Request.Builder): Request.Builder {
+        if (!isConfigured()) {
+            throw IOException("Sinkronisasi Supabase belum dikonfigurasi.")
+        }
         val token = tokenAuthenticator.getValidAccessToken()
         return builder
             .header("apikey", anonKey)

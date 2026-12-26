@@ -24,8 +24,18 @@ val envProperties = Properties().apply {
   }
 }
 
-fun envValue(key: String, default: String = ""): String =
-  (System.getenv(key) ?: envProperties.getProperty(key, default)).replace("\"", "\\\"")
+fun envValue(key: String, default: String = ""): String {
+  val raw = (System.getenv(key) ?: envProperties.getProperty(key, default)).trim()
+  val upper = raw.uppercase()
+  val isPlaceholder =
+    raw.startsWith("your_", ignoreCase = true) ||
+      raw.startsWith("<") ||
+      upper.contains("YOUR_PROJECT_REF") ||
+      upper.contains("PLACEHOLDER") ||
+      upper.contains("REPLACE_ME") ||
+      upper.contains("CHANGE_ME")
+  return if (isPlaceholder) "" else raw.replace("\"", "\\\"")
+}
 
 android {
   namespace = "com.kuneplay.app.core"
@@ -93,8 +103,9 @@ kotlin {
 
 dependencies {
   api(files("libs/quickjs-kt.jar"))
-  compileOnly(files("libs/lib-nuvio-engine-android-0.1.6.aar"))
-  testImplementation(files("libs/lib-nuvio-engine-android-0.1.6.aar"))
+  // Missing private binary from GitHub import; stubbed in src/main/java/com/nuvio/engine/NuvioEngineStub.kt
+  // compileOnly(files("libs/lib-nuvio-engine-android-0.1.6.aar"))
+  // testImplementation(files("libs/lib-nuvio-engine-android-0.1.6.aar"))
 
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.kotlinx.serialization.json)

@@ -35,18 +35,34 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Generate ephemeral debug keystore
-        if: ${{ hashFiles('debug.keystore') == '' }}
+      - name: Restore persistent debug keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          keytool -genkeypair -noprompt \
-            -keystore debug.keystore \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
+          if [ -f "debug.keystore" ]; then
+            echo "Menggunakan debug.keystore yang sudah tersedia."
+            echo "KEYSTORE_FROM_SECRET=false" >> "$GITHUB_ENV"
+          elif [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            umask 077
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore
+            chmod 600 debug.keystore
+            echo "KEYSTORE_FROM_SECRET=true" >> "$GITHUB_ENV"
+            echo "Berhasil memulihkan debug.keystore dari secret DEBUG_KEYSTORE_BASE64."
+          else
+            echo "::error::Secret DEBUG_KEYSTORE_BASE64 belum diatur. Tambahkan secret DEBUG_KEYSTORE_BASE64 di GitHub Repository Settings -> Secrets and variables -> Actions agar SHA-1 selalu sama di setiap build."
+            exit 1
+          fi
+
+      - name: Print debug keystore SHA-1 and SHA-256
+        run: |
+          CERT_INFO=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E 'Alias name:|Owner:|Valid from:|SHA1:|SHA256:')
+          echo "$CERT_INFO"
+          {
+            echo "### Debug Keystore Fingerprint"
+            echo '```text'
+            echo "$CERT_INFO"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build debug APK
         run: ./gradlew :app:assembleDebug --no-daemon
@@ -58,3 +74,7 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 14
           if-no-files-found: error
+
+      - name: Cleanup decoded debug keystore
+        if: always() && env.KEYSTORE_FROM_SECRET == 'true'
+        run: rm -f debug.keystore

@@ -326,6 +326,9 @@ class DownloadRepository private constructor(private val context: Context) {
         episode: EpisodeItem? = null,
         stream: StreamItem
     ): StoragePreflightResult {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.DOWNLOAD)) {
+            return StoragePreflightResult.UnsupportedStream(com.kuneplay.app.data.auth.ProtectedAction.DOWNLOAD.message)
+        }
         var downloadUrl = stream.playableDirectUrl
             ?: (if (stream.isTorrentStream) stream.effectiveMagnetOrHash else null)
             ?: return StoragePreflightResult.UnsupportedStream("Missing playable stream URL")
@@ -391,6 +394,9 @@ class DownloadRepository private constructor(private val context: Context) {
         episode: EpisodeItem? = null,
         option: DownloadOption
     ) {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.DOWNLOAD)) {
+            return
+        }
         val id = if (episode != null) {
             "${detail.id}_s${episode.seasonNumber}e${episode.episodeNumber}"
         } else {
@@ -593,6 +599,9 @@ class DownloadRepository private constructor(private val context: Context) {
         streamSource: StreamSource,
         qualityLabel: String
     ) {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.DOWNLOAD)) {
+            return
+        }
         val option = DownloadOption(
             title = detail.title,
             quality = qualityLabel,
@@ -715,6 +724,9 @@ class DownloadRepository private constructor(private val context: Context) {
     }
 
     fun removeDownload(id: String) {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.DOWNLOAD)) {
+            return
+        }
         val target = _downloads.value.firstOrNull { it.id == id }
         val safeId = DownloadEngine.sanitizeFileId(id)
         target?.localFilePath?.let { path ->

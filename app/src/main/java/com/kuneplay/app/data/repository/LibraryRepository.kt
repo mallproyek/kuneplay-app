@@ -88,6 +88,7 @@ class LibraryRepository(
     }
 
     suspend fun setWatchlistStatus(mediaDetail: MediaDetail, status: String) {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.EDIT_WATCHLIST)) return
         val profileId = currentProfileId()
         val now = System.currentTimeMillis()
         val existing = watchlistDao.getWatchlistItem(mediaDetail.id, profileId)
@@ -122,6 +123,7 @@ class LibraryRepository(
     }
 
     suspend fun setWatchlistStatus(item: MediaItem, status: String) {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.EDIT_WATCHLIST)) return
         val profileId = currentProfileId()
         val now = System.currentTimeMillis()
         val existing = watchlistDao.getWatchlistItem(item.id, profileId)
@@ -156,6 +158,7 @@ class LibraryRepository(
     }
 
     suspend fun toggleWatchlist(item: MediaItem): Boolean {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.EDIT_WATCHLIST)) return false
         val profileId = currentProfileId()
         val exists = watchlistDao.countWatchlist(item.id, profileId) > 0
         val now = System.currentTimeMillis()
@@ -190,6 +193,7 @@ class LibraryRepository(
     }
 
     suspend fun toggleWatchlist(mediaDetail: MediaDetail): Boolean {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.EDIT_WATCHLIST)) return false
         val profileId = currentProfileId()
         val exists = watchlistDao.countWatchlist(mediaDetail.id, profileId) > 0
         val now = System.currentTimeMillis()
@@ -224,6 +228,7 @@ class LibraryRepository(
     }
 
     suspend fun removeFromWatchlist(mediaId: String) {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.EDIT_WATCHLIST)) return
         val profileId = currentProfileId()
         val now = System.currentTimeMillis()
         val existing = watchlistDao.getWatchlistItem(mediaId, profileId)
@@ -237,6 +242,7 @@ class LibraryRepository(
     }
 
     suspend fun removeFromWatchlistBatch(mediaIds: List<String>) {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.EDIT_WATCHLIST)) return
         if (mediaIds.isNotEmpty()) {
             val profileId = currentProfileId()
             val now = System.currentTimeMillis()
@@ -301,6 +307,7 @@ class LibraryRepository(
         year: Int?,
         status: String = "TO_BE_WATCHED"
     ) {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.EDIT_WATCHLIST)) return
         val profileId = currentProfileId()
         val now = System.currentTimeMillis()
         val ts = nextWatchlistTs(mediaId, profileId, now)
@@ -477,6 +484,7 @@ class LibraryRepository(
     }
 
     suspend fun updateWatchlistStatus(mediaId: String, status: String) {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.EDIT_WATCHLIST)) return
         val now = System.currentTimeMillis()
         watchlistDao.updateStatus(mediaId, status, currentProfileId(), now)
         notifyCloudSync()
@@ -510,6 +518,7 @@ class LibraryRepository(
     }
 
     suspend fun dismissFromContinueWatching(id: String): List<String> {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.EDIT_WATCHLIST)) return emptyList()
         val profileId = currentProfileId()
         val now = System.currentTimeMillis()
         val target = playbackHistoryDao.getRawById(id)
@@ -537,6 +546,7 @@ class LibraryRepository(
     }
 
     suspend fun clearContinueWatching(provider: String? = null): List<String> {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.EDIT_WATCHLIST)) return emptyList()
         val profileId = currentProfileId()
         val now = System.currentTimeMillis()
         val affectedIds = playbackHistoryDao.getActiveContinueWatchingIds(provider, profileId)
@@ -553,6 +563,7 @@ class LibraryRepository(
     }
 
     suspend fun removeFromHistory(id: String) {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.EDIT_WATCHLIST)) return
         val now = System.currentTimeMillis()
         playbackHistoryDao.softDelete(id, now)
         notifyCloudSync()
@@ -575,6 +586,7 @@ class LibraryRepository(
     }
 
     suspend fun markAsCompleted(id: String) {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.EDIT_WATCHLIST)) return
         val profileId = currentProfileId()
         val now = System.currentTimeMillis()
         val existing = playbackHistoryDao.getProgress(id)
@@ -605,6 +617,7 @@ class LibraryRepository(
     }
 
     suspend fun clearHistory() {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.EDIT_WATCHLIST)) return
         val now = System.currentTimeMillis()
         playbackHistoryDao.softClearHistory(currentProfileId(), now)
         notifyCloudSync()

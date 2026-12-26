@@ -70,6 +70,10 @@
                     android:host="auth"
                     android:pathPrefix="/trakt" />
                 <data
+                    android:scheme="kuneplay"
+                    android:host="auth"
+                    android:pathPrefix="/reset-password" />
+                <data
                     android:scheme="http"
                     android:host="localhost" />
                 <data

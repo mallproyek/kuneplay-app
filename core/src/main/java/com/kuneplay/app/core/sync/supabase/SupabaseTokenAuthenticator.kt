@@ -89,7 +89,10 @@ class SupabaseTokenAuthenticator(
             errorMessage.contains("HTTP 401") ||
             errorMessage.contains("HTTP 403") ||
             errorMessage.contains("invalid_grant", ignoreCase = true) ||
-            errorMessage.contains("refresh_token_not_found", ignoreCase = true)
+            errorMessage.contains("refresh_token_not_found", ignoreCase = true) ||
+            errorMessage.contains("tidak valid", ignoreCase = true) ||
+            errorMessage.contains("telah berakhir", ignoreCase = true) ||
+            errorMessage.contains("kedaluwarsa", ignoreCase = true)
     }
 
     private fun isTokenExpiredOrNear(session: SupabaseSession, marginSeconds: Long = 120): Boolean {

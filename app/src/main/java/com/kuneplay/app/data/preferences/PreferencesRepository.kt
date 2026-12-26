@@ -268,6 +268,7 @@ class PreferencesRepository private constructor(private val context: Context) {
         val SUPABASE_HASH_SETTINGS = stringPreferencesKey("supabase_hash_settings")
         val SUPABASE_HASH_ADDONS = stringPreferencesKey("supabase_hash_addons")
         val SUPABASE_HASH_PLAYLISTS = stringPreferencesKey("supabase_hash_playlists")
+        val IS_GUEST_MODE = booleanPreferencesKey("auth_is_guest_mode")
 
         // 1.7 Stream Source Policy & Smart Cache Management
         val P2P_STREAMS_ENABLED = booleanPreferencesKey("p2p_streams_enabled")
@@ -1873,6 +1874,21 @@ class PreferencesRepository private constructor(private val context: Context) {
     suspend fun clearSupabaseSession() {
         setSupabaseSession(null)
         clearSupabaseSyncCache()
+    }
+
+    val isGuestMode: Flow<Boolean> = context.preferencesDataStore.data
+        .catch { exception ->
+            if (exception is IOException) emit(emptyPreferences()) else throw exception
+        }
+        .map { preferences ->
+            preferences[PreferencesKeys.IS_GUEST_MODE] ?: false
+        }
+        .distinctUntilChanged()
+
+    suspend fun setGuestMode(enabled: Boolean) {
+        context.preferencesDataStore.edit { preferences ->
+            preferences[PreferencesKeys.IS_GUEST_MODE] = enabled
+        }
     }
 
     val supabaseLastPullTimestamp: Flow<Long> = context.preferencesDataStore.data

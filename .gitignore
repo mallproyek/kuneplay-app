@@ -15,10 +15,13 @@
 .cxx
 local.properties
 .env
+.env.*
+!.env.example
 debug.keystore
 debug.keystore.base64
 *.jks
 *.keystore
+*.p12
 build/
 .gradle/
 .build-outputs/

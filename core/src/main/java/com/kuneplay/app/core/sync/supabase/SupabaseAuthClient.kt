@@ -28,7 +28,12 @@ class SupabaseAuthClient(
     var serverClockSkewMs: Long = 0L
         private set
 
+    fun isConfigured(): Boolean = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
+
     suspend fun signInWithGoogleIdToken(idToken: String, nonce: String? = null): Result<SupabaseSession> = withContext(Dispatchers.IO) {
+        if (!isConfigured()) {
+            return@withContext Result.failure(IllegalStateException("Sinkronisasi Supabase belum dikonfigurasi."))
+        }
         try {
             val reqBody = SupabaseIdTokenRequest(
                 provider = "google",
@@ -59,6 +64,9 @@ class SupabaseAuthClient(
     }
 
     suspend fun refreshSession(refreshToken: String): Result<SupabaseSession> = withContext(Dispatchers.IO) {
+        if (!isConfigured()) {
+            return@withContext Result.failure(IllegalStateException("Sinkronisasi Supabase belum dikonfigurasi."))
+        }
         try {
             val reqBody = SupabaseRefreshTokenRequest(refreshToken = refreshToken)
             val request = Request.Builder()
@@ -85,6 +93,9 @@ class SupabaseAuthClient(
     }
 
     suspend fun signOut(accessToken: String): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!isConfigured()) {
+            return@withContext Result.failure(IllegalStateException("Sinkronisasi Supabase belum dikonfigurasi."))
+        }
         try {
             val request = Request.Builder()
                 .url("$supabaseUrl/auth/v1/logout")
@@ -103,6 +114,228 @@ class SupabaseAuthClient(
             }
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    suspend fun signInWithEmailPassword(email: String, password: String): Result<SupabaseSession> = withContext(Dispatchers.IO) {
+        if (!isConfigured()) {
+            return@withContext Result.failure(IllegalStateException("Sinkronisasi Supabase belum dikonfigurasi."))
+        }
+        val cleanEmail = email.trim()
+        if (cleanEmail.isBlank() || !cleanEmail.contains("@")) {
+            return@withContext Result.failure(IllegalArgumentException("Masukkan alamat email yang valid."))
+        }
+        if (password.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("Kata sandi tidak boleh kosong."))
+        }
+        try {
+            val reqBody = SupabaseEmailAuthRequest(email = cleanEmail, password = password)
+            val request = Request.Builder()
+                .url("$supabaseUrl/auth/v1/token?grant_type=password")
+                .header("apikey", anonKey)
+                .header("Content-Type", "application/json")
+                .post(json.encodeToString(reqBody).toRequestBody(jsonMediaType))
+                .build()
+
+            httpClient.newCall(request).execute().use { response ->
+                updateClockSkew(response.header("Date"))
+                val raw = response.body?.string() ?: ""
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(
+                        IOException(mapErrorToIndonesian(response.code, raw, "Gagal masuk. Periksa email dan kata sandi Anda."))
+                    )
+                }
+                val tokenResp = json.decodeFromString<SupabaseAuthTokenResponse>(raw)
+                Result.success(mapToSession(tokenResp))
+            }
+        } catch (e: Exception) {
+            Result.failure(IOException(mapNetworkErrorToIndonesian(e)))
+        }
+    }
+
+    suspend fun signUpWithEmailPassword(
+        email: String,
+        password: String,
+        displayName: String? = null
+    ): Result<SupabaseSignUpResult> = withContext(Dispatchers.IO) {
+        if (!isConfigured()) {
+            return@withContext Result.failure(IllegalStateException("Sinkronisasi Supabase belum dikonfigurasi."))
+        }
+        val cleanEmail = email.trim()
+        if (cleanEmail.isBlank() || !cleanEmail.contains("@")) {
+            return@withContext Result.failure(IllegalArgumentException("Masukkan alamat email yang valid."))
+        }
+        if (password.length < 6) {
+            return@withContext Result.failure(IllegalArgumentException("Kata sandi minimal 6 karakter."))
+        }
+        try {
+            val cleanName = displayName?.trim()?.takeIf { it.isNotBlank() }
+            val reqBody = SupabaseEmailAuthRequest(
+                email = cleanEmail,
+                password = password,
+                data = cleanName?.let { mapOf("full_name" to it) }
+            )
+            val request = Request.Builder()
+                .url("$supabaseUrl/auth/v1/signup")
+                .header("apikey", anonKey)
+                .header("Content-Type", "application/json")
+                .post(json.encodeToString(reqBody).toRequestBody(jsonMediaType))
+                .build()
+
+            httpClient.newCall(request).execute().use { response ->
+                updateClockSkew(response.header("Date"))
+                val raw = response.body?.string() ?: ""
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(
+                        IOException(mapErrorToIndonesian(response.code, raw, "Gagal mendaftar akun baru."))
+                    )
+                }
+                // Supabase returns access_token immediately if email confirmation is disabled,
+                // otherwise returns the user object without access_token.
+                val hasToken = raw.contains("\"access_token\"")
+                if (hasToken) {
+                    val tokenResp = runCatching { json.decodeFromString<SupabaseAuthTokenResponse>(raw) }.getOrNull()
+                    if (tokenResp != null && tokenResp.accessToken.isNotBlank()) {
+                        return@withContext Result.success(SupabaseSignUpResult.Authenticated(mapToSession(tokenResp)))
+                    }
+                }
+                Result.success(SupabaseSignUpResult.ConfirmationRequired(cleanEmail))
+            }
+        } catch (e: Exception) {
+            Result.failure(IOException(mapNetworkErrorToIndonesian(e)))
+        }
+    }
+
+    suspend fun requestPasswordReset(
+        email: String,
+        redirectTo: String = PASSWORD_RESET_REDIRECT_URI
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!isConfigured()) {
+            return@withContext Result.failure(IllegalStateException("Sinkronisasi Supabase belum dikonfigurasi."))
+        }
+        val cleanEmail = email.trim()
+        if (cleanEmail.isBlank() || !cleanEmail.contains("@")) {
+            return@withContext Result.failure(IllegalArgumentException("Masukkan alamat email yang valid."))
+        }
+        try {
+            val encodedRedirect = java.net.URLEncoder.encode(redirectTo, "UTF-8")
+            val reqBody = SupabaseRecoverPasswordRequest(email = cleanEmail)
+            val request = Request.Builder()
+                .url("$supabaseUrl/auth/v1/recover?redirect_to=$encodedRedirect")
+                .header("apikey", anonKey)
+                .header("Content-Type", "application/json")
+                .post(json.encodeToString(reqBody).toRequestBody(jsonMediaType))
+                .build()
+
+            httpClient.newCall(request).execute().use { response ->
+                updateClockSkew(response.header("Date"))
+                val raw = response.body?.string() ?: ""
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(
+                        IOException(mapErrorToIndonesian(response.code, raw, "Gagal mengirim tautan reset kata sandi."))
+                    )
+                }
+                Result.success(Unit)
+            }
+        } catch (e: Exception) {
+            Result.failure(IOException(mapNetworkErrorToIndonesian(e)))
+        }
+    }
+
+    suspend fun updatePassword(accessToken: String, newPassword: String): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!isConfigured()) {
+            return@withContext Result.failure(IllegalStateException("Sinkronisasi Supabase belum dikonfigurasi."))
+        }
+        if (accessToken.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Sesi pemulihan tidak valid. Silakan minta tautan baru."))
+        }
+        if (newPassword.length < 6) {
+            return@withContext Result.failure(IllegalArgumentException("Kata sandi baru minimal 6 karakter."))
+        }
+        try {
+            val reqBody = SupabaseUpdatePasswordRequest(password = newPassword)
+            val request = Request.Builder()
+                .url("$supabaseUrl/auth/v1/user")
+                .header("apikey", anonKey)
+                .header("Authorization", "Bearer $accessToken")
+                .header("Content-Type", "application/json")
+                .put(json.encodeToString(reqBody).toRequestBody(jsonMediaType))
+                .build()
+
+            httpClient.newCall(request).execute().use { response ->
+                updateClockSkew(response.header("Date"))
+                val raw = response.body?.string() ?: ""
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(
+                        IOException(mapErrorToIndonesian(response.code, raw, "Gagal memperbarui kata sandi."))
+                    )
+                }
+                Result.success(Unit)
+            }
+        } catch (e: Exception) {
+            Result.failure(IOException(mapNetworkErrorToIndonesian(e)))
+        }
+    }
+
+    suspend fun getUserByAccessToken(accessToken: String): Result<SupabaseAuthUserResponse> = withContext(Dispatchers.IO) {
+        if (!isConfigured()) {
+            return@withContext Result.failure(IllegalStateException("Sinkronisasi Supabase belum dikonfigurasi."))
+        }
+        if (accessToken.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("Token akses kosong."))
+        }
+        try {
+            val request = Request.Builder()
+                .url("$supabaseUrl/auth/v1/user")
+                .header("apikey", anonKey)
+                .header("Authorization", "Bearer $accessToken")
+                .get()
+                .build()
+
+            httpClient.newCall(request).execute().use { response ->
+                updateClockSkew(response.header("Date"))
+                val raw = response.body?.string() ?: ""
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(
+                        IOException(mapErrorToIndonesian(response.code, raw, "Sesi tidak valid atau sudah berakhir."))
+                    )
+                }
+                Result.success(json.decodeFromString<SupabaseAuthUserResponse>(raw))
+            }
+        } catch (e: Exception) {
+            Result.failure(IOException(mapNetworkErrorToIndonesian(e)))
+        }
+    }
+
+    suspend fun verifyRecoveryTokenHash(tokenHash: String): Result<SupabaseSession> = withContext(Dispatchers.IO) {
+        if (!isConfigured()) {
+            return@withContext Result.failure(IllegalStateException("Sinkronisasi Supabase belum dikonfigurasi."))
+        }
+        if (tokenHash.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("Token pemulihan tidak valid."))
+        }
+        try {
+            val reqBody = SupabaseVerifyTokenHashRequest(tokenHash = tokenHash, type = "recovery")
+            val request = Request.Builder()
+                .url("$supabaseUrl/auth/v1/verify")
+                .header("apikey", anonKey)
+                .header("Content-Type", "application/json")
+                .post(json.encodeToString(reqBody).toRequestBody(jsonMediaType))
+                .build()
+
+            httpClient.newCall(request).execute().use { response ->
+                updateClockSkew(response.header("Date"))
+                val raw = response.body?.string() ?: ""
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(
+                        IOException(mapErrorToIndonesian(response.code, raw, "Tautan pemulihan tidak valid atau sudah kedaluwarsa."))
+                    )
+                }
+                val tokenResp = json.decodeFromString<SupabaseAuthTokenResponse>(raw)
+                Result.success(mapToSession(tokenResp))
+            }
+        } catch (e: Exception) {
+            Result.failure(IOException(mapNetworkErrorToIndonesian(e)))
         }
     }
 
@@ -129,6 +362,40 @@ class SupabaseAuthClient(
         )
     }
 
+    private fun mapErrorToIndonesian(code: Int, rawBody: String, fallback: String): String {
+        val lower = rawBody.lowercase(Locale.ROOT)
+        return when {
+            lower.contains("invalid login credentials") || lower.contains("invalid_grant") ->
+                "Email atau kata sandi salah."
+            lower.contains("email not confirmed") ->
+                "Email belum dikonfirmasi. Silakan periksa kotak masuk atau folder spam Anda."
+            lower.contains("user already registered") || lower.contains("already been registered") ->
+                "Email ini sudah terdaftar. Silakan masuk atau gunakan Lupa Kata Sandi."
+            lower.contains("password should be at least") || lower.contains("weak_password") ->
+                "Kata sandi terlalu lemah. Gunakan minimal 6 karakter."
+            lower.contains("rate limit") || code == 429 ->
+                "Terlalu banyak percobaan. Tunggu beberapa saat lalu coba lagi."
+            lower.contains("expired") || lower.contains("otp_expired") ->
+                "Tautan atau sesi telah kedaluwarsa. Silakan ulangi proses."
+            lower.contains("invalid email") || lower.contains("unable to validate email") ->
+                "Format alamat email tidak valid."
+            code == 401 ->
+                "Sesi Anda tidak valid atau telah berakhir. Silakan masuk kembali."
+            code >= 500 ->
+                "Server autentikasi sedang bermasalah. Coba beberapa saat lagi."
+            else -> fallback
+        }
+    }
+
+    private fun mapNetworkErrorToIndonesian(e: Exception): String {
+        return when (e) {
+            is java.net.UnknownHostException,
+            is java.net.ConnectException,
+            is java.net.SocketTimeoutException -> "Tidak dapat terhubung ke server. Periksa koneksi internet Anda."
+            else -> e.message?.takeIf { it.isNotBlank() } ?: "Terjadi kesalahan saat menghubungi server."
+        }
+    }
+
     private fun updateClockSkew(dateHeader: String?) {
         if (dateHeader.isNullOrBlank()) return
         try {
@@ -138,5 +405,9 @@ class SupabaseAuthClient(
         } catch (_: Exception) {
             // Ignore clock skew parse failure, fallback to 0
         }
+    }
+
+    companion object {
+        const val PASSWORD_RESET_REDIRECT_URI = "kuneplay://auth/reset-password"
     }
 }

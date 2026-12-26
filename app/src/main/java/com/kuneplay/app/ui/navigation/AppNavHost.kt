@@ -378,26 +378,51 @@ fun AppNavHost(
         com.kuneplay.app.data.gifts.LocalEntitlements provides giftEntitlements
     ) {
         val profileManager = remember { com.kuneplay.app.data.profile.ProfileManager.getInstance(context) }
+        val supabaseSyncManager = remember { com.kuneplay.app.data.sync.supabase.SupabaseSyncManager.getInstance(context) }
+        val authMode by com.kuneplay.app.data.auth.AuthAccessGate.authMode.collectAsState()
+        val pendingAuthPrompt by com.kuneplay.app.data.auth.AuthAccessGate.pendingPrompt.collectAsState()
+        val pendingPasswordReset by com.kuneplay.app.data.auth.AuthAccessGate.pendingPasswordReset.collectAsState()
+        val isGuestMode = authMode == com.kuneplay.app.data.auth.AuthMode.GUEST
+        LaunchedEffect(currentRoute, isGuestMode) {
+            if (isGuestMode && !com.kuneplay.app.data.auth.AuthAccessGate.isRouteAllowedForGuest(currentRoute)) {
+                com.kuneplay.app.data.auth.AuthAccessGate.notifySignInRequired(
+                    com.kuneplay.app.data.auth.AuthAccessGate.promptActionForBlockedRoute(currentRoute)
+                )
+                val popped = navController.popBackStack(NavTab.HOME.route, inclusive = false)
+                if (!popped) {
+                    navController.navigate(NavTab.HOME.route) {
+                        popUpTo(0) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                }
+            }
+        }
         val activeProfile by profileManager.activeProfile.collectAsState()
         val unlockedProfileIds by profileManager.unlockedProfileIds.collectAsState()
         val isCurrentProfileUnlocked = !activeProfile.isPinLocked || unlockedProfileIds.contains(activeProfile.id)
         var showColdStartSwitcher by remember { mutableStateOf(false) }
 
-        LaunchedEffect(firstRunCompleted, isCurrentProfileUnlocked) {
+        LaunchedEffect(firstRunCompleted, isCurrentProfileUnlocked, authMode) {
             when {
                 firstRunCompleted == false -> com.kuneplay.app.ui.splash.AppLaunchCoordinator.notifyDestinationMode(
                     com.kuneplay.app.ui.splash.LaunchDestinationMode.ONBOARDING
                 )
-                firstRunCompleted == true && !isCurrentProfileUnlocked -> com.kuneplay.app.ui.splash.AppLaunchCoordinator.notifyDestinationMode(
-                    com.kuneplay.app.ui.splash.LaunchDestinationMode.PIN_LOCK
-                )
-                firstRunCompleted == true && isCurrentProfileUnlocked -> com.kuneplay.app.ui.splash.AppLaunchCoordinator.notifyDestinationMode(
-                    com.kuneplay.app.ui.splash.LaunchDestinationMode.HOME
-                )
+                firstRunCompleted == true && authMode == com.kuneplay.app.data.auth.AuthMode.SIGNED_OUT ->
+                    com.kuneplay.app.ui.splash.AppLaunchCoordinator.notifyDestinationMode(
+                        com.kuneplay.app.ui.splash.LaunchDestinationMode.HOME
+                    )
+                firstRunCompleted == true && authMode != com.kuneplay.app.data.auth.AuthMode.UNKNOWN && !isCurrentProfileUnlocked ->
+                    com.kuneplay.app.ui.splash.AppLaunchCoordinator.notifyDestinationMode(
+                        com.kuneplay.app.ui.splash.LaunchDestinationMode.PIN_LOCK
+                    )
+                firstRunCompleted == true && authMode != com.kuneplay.app.data.auth.AuthMode.UNKNOWN && isCurrentProfileUnlocked ->
+                    com.kuneplay.app.ui.splash.AppLaunchCoordinator.notifyDestinationMode(
+                        com.kuneplay.app.ui.splash.LaunchDestinationMode.HOME
+                    )
             }
         }
 
-        if (firstRunCompleted == null) {
+        if (firstRunCompleted == null || (firstRunCompleted == true && authMode == com.kuneplay.app.data.auth.AuthMode.UNKNOWN)) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -445,6 +470,36 @@ fun AppNavHost(
                             }
                         }
                     )
+                }
+            }
+            return@CompositionLocalProvider
+        }
+
+        if (authMode == com.kuneplay.app.data.auth.AuthMode.SIGNED_OUT) {
+            CompositionLocalProvider(
+                LocalActiveHazeState provides null,
+                LocalGlassOverlayHost provides null
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    com.kuneplay.app.ui.auth.AuthScreen(
+                        onAuthenticated = {
+                            navController.popBackStack(NavTab.HOME.route, inclusive = false)
+                        },
+                        onContinueAsGuest = {
+                            navController.popBackStack(NavTab.HOME.route, inclusive = false)
+                        }
+                    )
+                    if (pendingPasswordReset != null) {
+                        com.kuneplay.app.ui.auth.ResetPasswordDialog(
+                            onSuccess = {
+                                snackbarController.show("Kata sandi berhasil diperbarui.")
+                                navController.popBackStack(NavTab.HOME.route, inclusive = false)
+                            },
+                            onDismiss = {
+                                com.kuneplay.app.data.auth.AuthAccessGate.setPendingPasswordReset(null)
+                            }
+                        )
+                    }
                 }
             }
             return@CompositionLocalProvider
@@ -565,20 +620,34 @@ fun AppNavHost(
 
         val onSelectNavTab: (NavTab) -> Unit = { tab ->
             navbarVisible.value = true
-            when (tab) {
-                NavTab.HOME -> {
-                    navController.popBackStack(NavTab.HOME.route, inclusive = false)
+            val blockedAction = if (isGuestMode) {
+                when (tab) {
+                    NavTab.LIBRARY -> com.kuneplay.app.data.auth.ProtectedAction.VIEW_LIBRARY
+                    NavTab.PROFILE -> com.kuneplay.app.data.auth.ProtectedAction.VIEW_PROFILE
+                    NavTab.DISCOVER -> com.kuneplay.app.data.auth.ProtectedAction.VIEW_DISCOVER
+                    else -> null
                 }
-                NavTab.DISCOVER -> {
-                    navController.navigateSafely("recommender")
-                }
-                else -> {
-                    navController.navigate(tab.route) {
-                        popUpTo(navController.graph.startDestinationId) {
-                            saveState = true
+            } else {
+                null
+            }
+            if (blockedAction != null) {
+                com.kuneplay.app.data.auth.AuthAccessGate.notifySignInRequired(blockedAction)
+            } else {
+                when (tab) {
+                    NavTab.HOME -> {
+                        navController.popBackStack(NavTab.HOME.route, inclusive = false)
+                    }
+                    NavTab.DISCOVER -> {
+                        navController.navigateSafely("recommender")
+                    }
+                    else -> {
+                        navController.navigate(tab.route) {
+                            popUpTo(navController.graph.startDestinationId) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
                         }
-                        launchSingleTop = true
-                        restoreState = true
                     }
                 }
             }
@@ -1018,6 +1087,12 @@ fun AppNavHost(
                         )
                     },
                     onPlayMedia = { detail, episode ->
+                        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(
+                                com.kuneplay.app.data.auth.ProtectedAction.PLAY_VIDEO
+                            )
+                        ) {
+                            return@MediaDetailsScreen
+                        }
                         val prov = detail.provider ?: provider ?: "tmdb"
                         val firstEp = detail.episodes.firstOrNull()
                         val isTv = detail.type != com.kuneplay.app.core.model.MediaType.LIVE_TV &&
@@ -1046,10 +1121,20 @@ fun AppNavHost(
                         )
                     },
                     onNavigateToPluginManager = {
-                        navController.navigateSafely("settings/plugins")
+                        if (com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(
+                                com.kuneplay.app.data.auth.ProtectedAction.MANAGE_PLUGINS
+                            )
+                        ) {
+                            navController.navigateSafely("settings/plugins")
+                        }
                     },
                     onOpenRecommender = {
-                        navController.navigateSafely("recommender")
+                        if (com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(
+                                com.kuneplay.app.data.auth.ProtectedAction.VIEW_DISCOVER
+                            )
+                        ) {
+                            navController.navigateSafely("recommender")
+                        }
                     },
                     onNavigateToSearch = { query ->
                         pendingDetailsSearchQuery = query
@@ -1079,6 +1164,10 @@ fun AppNavHost(
                 popEnterTransition = { fadeIn(animationSpec = tween(200)) },
                 popExitTransition = { fadeOut(animationSpec = tween(200)) }
             ) { backStackEntry ->
+                if (isGuestMode) {
+                    GuestBlockedRouteFallback(route = "player", navController = navController)
+                    return@composable
+                }
                 val rawMediaId = backStackEntry.arguments?.getString("mediaId") ?: return@composable
                 val mediaId = safeDecode(rawMediaId)
                 val provider = backStackEntry.arguments?.getString("provider")
@@ -1159,6 +1248,10 @@ fun AppNavHost(
                     )
                 }
             ) {
+                if (isGuestMode) {
+                    GuestBlockedRouteFallback(route = NavTab.LIBRARY.route, navController = navController)
+                    return@composable
+                }
                 com.kuneplay.app.ui.library.LibraryScreen(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1267,6 +1360,10 @@ fun AppNavHost(
                     )
                 }
             ) { backStackEntry ->
+                if (isGuestMode) {
+                    GuestBlockedRouteFallback(route = NavTab.LIBRARY.route, navController = navController)
+                    return@composable
+                }
                 val filterArg = backStackEntry.arguments?.getString("filter")
                 val initialFilter = when (filterArg?.lowercase()) {
                     "downloads" -> com.kuneplay.app.ui.library.LibraryFilter.DOWNLOADS
@@ -1343,6 +1440,10 @@ fun AppNavHost(
             }
 
             composable("downloads") {
+                if (isGuestMode) {
+                    GuestBlockedRouteFallback(route = "downloads", navController = navController)
+                    return@composable
+                }
                 LaunchedEffect(Unit) {
                     navController.navigate("${NavTab.LIBRARY.route}?filter=downloads") {
                         popUpTo("downloads") { inclusive = true }
@@ -1390,6 +1491,10 @@ fun AppNavHost(
                     )
                 }
             ) {
+                if (isGuestMode) {
+                    GuestBlockedRouteFallback(route = NavTab.PROFILE.route, navController = navController)
+                    return@composable
+                }
                 com.kuneplay.app.ui.profile.ProfileScreen(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1437,6 +1542,10 @@ fun AppNavHost(
                     )
                 }
             ) {
+                if (isGuestMode) {
+                    GuestBlockedRouteFallback(route = "settings", navController = navController)
+                    return@composable
+                }
                 com.kuneplay.app.ui.profile.ProfileScreen(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1693,6 +1802,10 @@ fun AppNavHost(
                     }
                 }
             ) {
+                if (isGuestMode) {
+                    GuestBlockedRouteFallback(route = "recommender", navController = navController)
+                    return@composable
+                }
                 com.kuneplay.app.ui.recommender.RecommenderScreen(
                     onBack = { navController.popBackStack() },
                     onMediaClick = { item: MediaItem ->
@@ -1734,7 +1847,15 @@ fun AppNavHost(
                     profileName = activeProfile.name,
                     onTabSelected = onSelectNavTab,
                     onTabReselected = onReselectNavTab,
-                    onProfileLongPress = { showNavbarProfileSwitcher = true },
+                    onProfileLongPress = {
+                        if (isGuestMode) {
+                            com.kuneplay.app.data.auth.AuthAccessGate.notifySignInRequired(
+                                com.kuneplay.app.data.auth.ProtectedAction.EDIT_PROFILE
+                            )
+                        } else {
+                            showNavbarProfileSwitcher = true
+                        }
+                    },
                     modifier = Modifier
                         .align(Alignment.CenterStart)
                         .then(ignitionNavModifier)
@@ -1747,7 +1868,15 @@ fun AppNavHost(
                     style = navbarStyle,
                     onTabSelected = onSelectNavTab,
                     onTabReselected = onReselectNavTab,
-                    onProfileLongPress = { showNavbarProfileSwitcher = true },
+                    onProfileLongPress = {
+                        if (isGuestMode) {
+                            com.kuneplay.app.data.auth.AuthAccessGate.notifySignInRequired(
+                                com.kuneplay.app.data.auth.ProtectedAction.EDIT_PROFILE
+                            )
+                        } else {
+                            showNavbarProfileSwitcher = true
+                        }
+                    },
                     isVisible = navbarVisible.value && !isAnyFullscreenVisible,
                     profileAvatarId = activeProfile.avatarId,
                     profileName = activeProfile.name,
@@ -1880,6 +2009,32 @@ fun AppNavHost(
             if (showGlobalTvRemoteSheet) {
                 com.kuneplay.app.ui.tv.TvCompanionSheet(
                     onDismiss = { showGlobalTvRemoteSheet = false }
+                )
+            }
+
+            pendingAuthPrompt?.let { action ->
+                com.kuneplay.app.ui.auth.GuestSignInPromptDialog(
+                    action = action,
+                    onSignInClick = {
+                        com.kuneplay.app.data.auth.AuthAccessGate.dismissPrompt()
+                        coroutineScope.launch {
+                            supabaseSyncManager.exitGuestModeToSignIn()
+                        }
+                    },
+                    onDismiss = {
+                        com.kuneplay.app.data.auth.AuthAccessGate.dismissPrompt()
+                    }
+                )
+            }
+
+            if (pendingPasswordReset != null) {
+                com.kuneplay.app.ui.auth.ResetPasswordDialog(
+                    onSuccess = {
+                        snackbarController.show("Kata sandi berhasil diperbarui.")
+                    },
+                    onDismiss = {
+                        com.kuneplay.app.data.auth.AuthAccessGate.setPendingPasswordReset(null)
+                    }
                 )
             }
 
@@ -2148,4 +2303,28 @@ internal fun buildPlayerRoute(
     val encodedTitle = mediaTitle?.let { rfc3986Encode(it) } ?: ""
     val encodedEpTitle = episodeTitle?.let { rfc3986Encode(it) } ?: ""
     return "player/$encodedMediaId?provider=$encodedProv&type=$typeStr&episodeData=$encodedEpData&mediaTitle=$encodedTitle&episodeTitle=$encodedEpTitle&season=$season&episode=$episode"
+}
+
+@Composable
+private fun GuestBlockedRouteFallback(
+    route: String,
+    navController: androidx.navigation.NavController
+) {
+    LaunchedEffect(route) {
+        com.kuneplay.app.data.auth.AuthAccessGate.notifySignInRequired(
+            com.kuneplay.app.data.auth.AuthAccessGate.promptActionForBlockedRoute(route)
+        )
+        val popped = navController.popBackStack(NavTab.HOME.route, inclusive = false)
+        if (!popped) {
+            navController.navigate(NavTab.HOME.route) {
+                popUpTo(0) { inclusive = true }
+                launchSingleTop = true
+            }
+        }
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    )
 }

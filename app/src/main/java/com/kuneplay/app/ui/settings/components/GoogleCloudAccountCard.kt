@@ -85,6 +85,8 @@ fun GoogleCloudAccountCard(
 
     val prefs = remember { PreferencesRepository.getInstance(context) }
     val syncManager = remember { SupabaseSyncManager.getInstance(context) }
+    val isSupabaseConfigured = remember(syncManager) { syncManager.isConfigured() }
+    val isGoogleSignInConfigured = remember(syncManager) { syncManager.isGoogleSignInConfigured() }
 
     val session by syncManager.sessionFlow.collectAsState()
     val syncStatus by syncManager.syncStatus.collectAsState()
@@ -195,61 +197,73 @@ fun GoogleCloudAccountCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(Dimens.spacing4))
+                    val unconfiguredCaption = when {
+                        !isSupabaseConfigured -> "Sinkronisasi cloud belum dikonfigurasi."
+                        !isGoogleSignInConfigured -> "Masuk dengan email dan kata sandi untuk menyinkronkan data."
+                        else -> "Sinkronkan lanjutkan menonton, watchlist, playlist & pengaturan"
+                    }
                     Text(
-                        text = "Sync continue watching, watchlist, playlists & settings",
+                        text = unconfiguredCaption,
                         style = AppGlassTypography.caption,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                Spacer(modifier = Modifier.width(Dimens.spacing12))
+                if (isSupabaseConfigured && isGoogleSignInConfigured) {
+                    Spacer(modifier = Modifier.width(Dimens.spacing12))
 
-                Box(
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = Dimens.minTouchTarget)
-                        .settingsPressable(
-                            enabled = !isConnecting,
-                            scaleDown = EuthopiarMotionTokens.PressScaleLarge,
-                            onClick = {
-                                if (activity == null) {
-                                    snackbarController.show("Unable to launch Google Sign-In here. Please try reopening Settings.")
-                                    return@settingsPressable
-                                }
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                isConnecting = true
-                                scope.launch {
-                                    val res = syncManager.signInWithGoogle(activity)
-                                    isConnecting = false
-                                    if (res.isFailure) {
-                                        val err = res.exceptionOrNull()?.message ?: "Sign in failed"
-                                        snackbarController.show(err)
-                                    }
-                                }
-                            }
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
                     Box(
                         modifier = Modifier
-                            .height(Dimens.chipHeight)
-                            .clip(CircleShape)
-                            .background(if (isConnecting) Color.White.copy(alpha = 0.70f) else Color.White)
-                            .padding(horizontal = Dimens.spacing16),
+                            .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                            .settingsPressable(
+                                enabled = !isConnecting,
+                                scaleDown = EuthopiarMotionTokens.PressScaleLarge,
+                                onClick = {
+                                    if (activity == null) {
+                                        snackbarController.show("Tidak dapat membuka login Google di halaman ini. Silakan buka ulang Pengaturan.")
+                                        return@settingsPressable
+                                    }
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    isConnecting = true
+                                    scope.launch {
+                                        val res = syncManager.signInWithGoogle(activity)
+                                        isConnecting = false
+                                        if (res.isFailure) {
+                                            val err = res.exceptionOrNull()?.message ?: "Gagal masuk dengan Google"
+                                            snackbarController.show(err)
+                                        }
+                                    }
+                                }
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (isConnecting) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(Dimens.iconS),
-                                color = EuthopiarColors.TextDark,
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Text(
-                                text = "Connect",
-                                style = AppGlassTypography.primaryButton.copy(fontSize = 13.sp),
-                                maxLines = 1
-                            )
+                        Box(
+                            modifier = Modifier
+                                .height(Dimens.chipHeight)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isConnecting) Color.White.copy(alpha = 0.70f) else Color.White
+                                )
+                                .padding(horizontal = Dimens.spacing16),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isConnecting) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(Dimens.iconS),
+                                    color = EuthopiarColors.TextDark,
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Text(
+                                    text = "Hubungkan",
+                                    style = AppGlassTypography.primaryButton.copy(
+                                        fontSize = 13.sp,
+                                        color = EuthopiarColors.TextDark
+                                    ),
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
@@ -328,18 +342,18 @@ fun GoogleCloudAccountCard(
     }
 
     if (showDisconnectDialog) {
-        val email = session?.email ?: "this Google account"
+        val email = session?.email ?: "akun ini"
         EuthopiarGlassDialog(
-            title = "Google Cloud Account",
-            message = "Signed in as $email.\n\nDisconnecting will stop cloud synchronization across devices. Your local watch history, watchlist, and playlists will remain safely on this device.",
-            confirmText = "Disconnect",
-            dismissText = "Keep Connected",
+            title = "Keluar dari Akun",
+            message = "Masuk sebagai $email.\n\nKeluar akan menghentikan sinkronisasi cloud antarperangkat. Data lokal tetap tersimpan di perangkat ini.",
+            confirmText = "Keluar",
+            dismissText = "Batal",
             icon = Icons.Outlined.CloudOff,
             onConfirm = {
                 showDisconnectDialog = false
                 scope.launch {
                     syncManager.signOut()
-                    snackbarController.show("Google account disconnected")
+                    snackbarController.show("Berhasil keluar dari akun")
                 }
             },
             onDismiss = {
@@ -685,7 +699,7 @@ private fun GoogleCloudSyncPreferencesDrawer(
                 )
                 Spacer(modifier = Modifier.width(Dimens.spacing12))
                 Text(
-                    text = "Disconnect Google Account",
+                    text = "Keluar dari Akun",
                     style = AppTypography.labelLarge.copy(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,

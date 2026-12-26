@@ -239,6 +239,10 @@ class SupabaseSyncManager private constructor(
             sessionGeneration.incrementAndGet()
             currentSessionCache = null
             preferencesRepository.clearSupabaseSession()
+            preferencesRepository.setGuestMode(false)
+            com.kuneplay.app.data.auth.AuthAccessGate.notifySessionExpired(
+                "Sesi Anda telah berakhir. Silakan masuk kembali."
+            )
             scope.launch {
                 com.kuneplay.app.data.gifts.GiftManager.getInstance(context).clearForSignOut()
                 profileManager.stripLockedCosmetics(emptySet(), emptySet())
@@ -270,11 +274,217 @@ class SupabaseSyncManager private constructor(
     val lastSyncTimestamp: StateFlow<Long> = preferencesRepository.supabaseLastSyncTimestamp
         .stateIn(scope, SharingStarted.Eagerly, 0L)
 
+    fun isConfigured(): Boolean =
+        com.kuneplay.app.core.BuildConfig.SUPABASE_URL.isNotBlank() &&
+            com.kuneplay.app.core.BuildConfig.SUPABASE_ANON_KEY.isNotBlank()
+
+    fun isGoogleSignInConfigured(): Boolean =
+        isConfigured() && BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()
+
     init {
         scope.launch {
+            val initialSession = preferencesRepository.supabaseSession.first()
+            val initialGuest = preferencesRepository.isGuestMode.first()
+            currentSessionCache = initialSession
+            when {
+                initialSession != null -> {
+                    com.kuneplay.app.data.auth.AuthAccessGate.setAuthMode(
+                        com.kuneplay.app.data.auth.AuthMode.AUTHENTICATED
+                    )
+                    if (initialSession.isExpired(marginMs = 120_000L) && isConfigured()) {
+                        // Validate/refresh persisted session on startup; permanent rejection triggers onSessionExpired.
+                        tokenAuthenticator.getValidAccessToken()
+                    }
+                }
+                initialGuest -> {
+                    com.kuneplay.app.data.auth.AuthAccessGate.setAuthMode(
+                        com.kuneplay.app.data.auth.AuthMode.GUEST
+                    )
+                }
+                else -> {
+                    com.kuneplay.app.data.auth.AuthAccessGate.setAuthMode(
+                        com.kuneplay.app.data.auth.AuthMode.SIGNED_OUT
+                    )
+                }
+            }
             sessionFlow.collect { session ->
                 currentSessionCache = session
+                if (session != null) {
+                    com.kuneplay.app.data.auth.AuthAccessGate.setAuthMode(
+                        com.kuneplay.app.data.auth.AuthMode.AUTHENTICATED
+                    )
+                } else {
+                    val guest = preferencesRepository.isGuestMode.first()
+                    if (guest) {
+                        com.kuneplay.app.data.auth.AuthAccessGate.setAuthMode(
+                            com.kuneplay.app.data.auth.AuthMode.GUEST
+                        )
+                    } else if (com.kuneplay.app.data.auth.AuthAccessGate.authMode.value !=
+                        com.kuneplay.app.data.auth.AuthMode.UNKNOWN
+                    ) {
+                        com.kuneplay.app.data.auth.AuthAccessGate.setAuthMode(
+                            com.kuneplay.app.data.auth.AuthMode.SIGNED_OUT
+                        )
+                    }
+                }
             }
+        }
+    }
+
+    suspend fun enterGuestMode() {
+        preferencesRepository.setGuestMode(true)
+        com.kuneplay.app.data.auth.AuthAccessGate.consumeStatusBanner()
+        com.kuneplay.app.data.auth.AuthAccessGate.setAuthMode(
+            com.kuneplay.app.data.auth.AuthMode.GUEST
+        )
+    }
+
+    suspend fun exitGuestModeToSignIn() {
+        preferencesRepository.setGuestMode(false)
+        com.kuneplay.app.data.auth.AuthAccessGate.dismissPrompt()
+        com.kuneplay.app.data.auth.AuthAccessGate.setAuthMode(
+            com.kuneplay.app.data.auth.AuthMode.SIGNED_OUT
+        )
+    }
+
+    suspend fun signInWithEmail(email: String, password: String): Result<SupabaseSession> = withContext(Dispatchers.IO) {
+        val wasGuest = preferencesRepository.isGuestMode.first()
+        val authRes = authClient.signInWithEmailPassword(email, password)
+        if (authRes.isFailure) return@withContext authRes
+        val session = authRes.getOrThrow()
+        persistAndActivateSession(session = session, wasGuest = wasGuest)
+        Result.success(session)
+    }
+
+    suspend fun signUpWithEmail(
+        email: String,
+        password: String,
+        displayName: String? = null
+    ): Result<com.kuneplay.app.core.sync.supabase.SupabaseSignUpResult> = withContext(Dispatchers.IO) {
+        val wasGuest = preferencesRepository.isGuestMode.first()
+        val res = authClient.signUpWithEmailPassword(email, password, displayName)
+        if (res.isSuccess) {
+            val outcome = res.getOrThrow()
+            if (outcome is com.kuneplay.app.core.sync.supabase.SupabaseSignUpResult.Authenticated) {
+                persistAndActivateSession(session = outcome.session, wasGuest = wasGuest)
+            }
+        }
+        res
+    }
+
+    suspend fun requestPasswordReset(email: String): Result<Unit> =
+        authClient.requestPasswordReset(
+            email = email,
+            redirectTo = SupabaseAuthClient.PASSWORD_RESET_REDIRECT_URI
+        )
+
+    suspend fun handleRecoveryDeepLink(
+        accessToken: String? = null,
+        refreshToken: String? = null,
+        expiresIn: Long = 3600L,
+        tokenHash: String? = null
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val resolvedAccess = when {
+                !accessToken.isNullOrBlank() -> accessToken
+                !tokenHash.isNullOrBlank() -> {
+                    val verifyRes = authClient.verifyRecoveryTokenHash(tokenHash)
+                    if (verifyRes.isFailure) {
+                        return@withContext Result.failure(
+                            verifyRes.exceptionOrNull() ?: IllegalStateException("Tautan pemulihan tidak valid.")
+                        )
+                    }
+                    val verified = verifyRes.getOrThrow()
+                    com.kuneplay.app.data.auth.AuthAccessGate.setPendingPasswordReset(
+                        com.kuneplay.app.data.auth.PendingPasswordReset(
+                            accessToken = verified.accessToken,
+                            refreshToken = verified.refreshToken,
+                            expiresIn = verified.expiresIn
+                        )
+                    )
+                    return@withContext Result.success(Unit)
+                }
+                else -> return@withContext Result.failure(
+                    IllegalArgumentException("Tautan pemulihan tidak lengkap. Silakan minta tautan baru.")
+                )
+            }
+            com.kuneplay.app.data.auth.AuthAccessGate.setPendingPasswordReset(
+                com.kuneplay.app.data.auth.PendingPasswordReset(
+                    accessToken = resolvedAccess,
+                    refreshToken = refreshToken,
+                    expiresIn = expiresIn
+                )
+            )
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun completePasswordReset(newPassword: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val pending = com.kuneplay.app.data.auth.AuthAccessGate.pendingPasswordReset.value
+            ?: return@withContext Result.failure(
+                IllegalStateException("Sesi pemulihan tidak ditemukan. Silakan buka tautan reset terbaru.")
+            )
+        val updateRes = authClient.updatePassword(pending.accessToken, newPassword)
+        if (updateRes.isSuccess) {
+            com.kuneplay.app.data.auth.AuthAccessGate.setPendingPasswordReset(null)
+            com.kuneplay.app.data.auth.AuthAccessGate.setStatusBanner(
+                "Kata sandi berhasil diperbarui. Silakan masuk dengan kata sandi baru."
+            )
+            if (currentSessionCache == null) {
+                com.kuneplay.app.data.auth.AuthAccessGate.setAuthMode(
+                    com.kuneplay.app.data.auth.AuthMode.SIGNED_OUT
+                )
+            }
+        }
+        updateRes
+    }
+
+    private suspend fun persistAndActivateSession(session: SupabaseSession, wasGuest: Boolean) {
+        val lastUserId = preferencesRepository.supabaseLastSyncedUserId.first()
+        sessionGeneration.incrementAndGet()
+        isInitialRestoreInProgress.set(true)
+        SyncCoordinator.isGoogleInitialRestoreActive.set(true)
+        try {
+            preferencesRepository.setGuestMode(false)
+            currentSessionCache = session
+            preferencesRepository.setSupabaseSession(session)
+            com.kuneplay.app.data.auth.AuthAccessGate.consumeStatusBanner()
+            com.kuneplay.app.data.auth.AuthAccessGate.setAuthMode(
+                com.kuneplay.app.data.auth.AuthMode.AUTHENTICATED
+            )
+
+            preferencesRepository.setSupabasePlaybackWatermark(null)
+            preferencesRepository.setSupabaseWatchlistWatermark(null)
+            preferencesRepository.setSupabasePlaylistsWatermark(null)
+            preferencesRepository.setSupabaseAddonsWatermark(null)
+            preferencesRepository.clearSupabaseSyncCache()
+            preferencesRepository.setSupabaseLastSyncedUserId(session.userId)
+            val staleDeletions = preferencesRepository.supabasePendingDeletedAddonUrls.first()
+            if (staleDeletions.isNotEmpty()) {
+                preferencesRepository.clearPendingDeletedAddonUrls(staleDeletions)
+            }
+
+            if (isConfigured()) {
+                val account = CloudUserAccount(
+                    userId = session.userId,
+                    email = session.email,
+                    displayName = session.displayName,
+                    avatarUrl = session.avatarUrl,
+                    activeProfileId = profileManager.activeProfileId.value
+                )
+                restClient.upsertAccount(account)
+                // Do not auto-merge local guest data into a registered account.
+                val mergeLocal = !wasGuest && (lastUserId == null || lastUserId == session.userId)
+                triggerSafeMergeAndSync(
+                    session = session,
+                    mergePreExistingLocal = mergeLocal
+                )
+            }
+        } finally {
+            isInitialRestoreInProgress.set(false)
+            SyncCoordinator.isGoogleInitialRestoreActive.set(false)
         }
     }
 
@@ -282,6 +492,7 @@ class SupabaseSyncManager private constructor(
      * Schedules a debounced background sync. Call whenever local data is added, deleted, or updated.
      */
     fun scheduleSync(delayMs: Long = 1500L) {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.canSyncToCloud()) return
         scheduledSyncJob?.cancel()
         scheduledSyncJob = scope.launch {
             val jitter = if (delayMs > 0L) (0L..500L).random() else 0L
@@ -290,6 +501,7 @@ class SupabaseSyncManager private constructor(
             while (isInitialRestoreInProgress.get()) {
                 delay(250L)
             }
+            if (!com.kuneplay.app.data.auth.AuthAccessGate.canSyncToCloud()) return@launch
             val session = currentSessionCache ?: preferencesRepository.supabaseSession.first() ?: return@launch
             currentSessionCache = session
             syncAll(forceFull = false)
@@ -301,11 +513,13 @@ class SupabaseSyncManager private constructor(
      * (e.g., when the app enters background).
      */
     fun flushPendingChangesAsync() {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.canSyncToCloud()) return
         scheduledSyncJob?.cancel()
         scope.launch {
             while (isInitialRestoreInProgress.get()) {
                 delay(200L)
             }
+            if (!com.kuneplay.app.data.auth.AuthAccessGate.canSyncToCloud()) return@launch
             val session = currentSessionCache ?: preferencesRepository.supabaseSession.first() ?: return@launch
             currentSessionCache = session
             syncAll(forceFull = false)
@@ -319,9 +533,16 @@ class SupabaseSyncManager private constructor(
      */
     suspend fun signInWithGoogle(activity: Activity): Result<SupabaseSession> = withContext(Dispatchers.IO) {
         try {
+            if (!isConfigured()) {
+                return@withContext Result.failure(
+                    IllegalStateException("Sinkronisasi Supabase belum dikonfigurasi (SUPABASE_URL atau SUPABASE_ANON_KEY belum diisi).")
+                )
+            }
             val serverClientId = BuildConfig.GOOGLE_WEB_CLIENT_ID
             if (serverClientId.isBlank()) {
-                return@withContext Result.failure(IllegalStateException("Google Web Client ID is not configured."))
+                return@withContext Result.failure(
+                    IllegalStateException("Login Google belum dikonfigurasi (GOOGLE_WEB_CLIENT_ID belum diisi).")
+                )
             }
 
             val gmsAvailability = runCatching {
@@ -353,53 +574,16 @@ class SupabaseSyncManager private constructor(
             val (idToken, effectiveRawNonce) = tokenPairResult.getOrThrow()
 
             // Read previous synced user ID BEFORE setSupabaseSession overwrites it
+            val wasGuest = preferencesRepository.isGuestMode.first()
             val lastUserId = preferencesRepository.supabaseLastSyncedUserId.first()
 
             val authResult = authClient.signInWithGoogleIdToken(idToken, effectiveRawNonce)
             if (authResult.isFailure) {
-                return@withContext Result.failure(authResult.exceptionOrNull() ?: Exception("Supabase Auth failed"))
+                return@withContext Result.failure(authResult.exceptionOrNull() ?: Exception("Autentikasi Supabase gagal"))
             }
 
             val session = authResult.getOrThrow()
-            sessionGeneration.incrementAndGet()
-            isInitialRestoreInProgress.set(true)
-            SyncCoordinator.isGoogleInitialRestoreActive.set(true)
-            try {
-                currentSessionCache = session
-                preferencesRepository.setSupabaseSession(session)
-
-                // Always reset watermarks and efficiency caches on fresh sign-in so we pull complete cloud state
-                preferencesRepository.setSupabasePlaybackWatermark(null)
-                preferencesRepository.setSupabaseWatchlistWatermark(null)
-                preferencesRepository.setSupabasePlaylistsWatermark(null)
-                preferencesRepository.setSupabaseAddonsWatermark(null)
-                preferencesRepository.clearSupabaseSyncCache()
-                preferencesRepository.setSupabaseLastSyncedUserId(session.userId)
-                // Clear any stale pending deletion tombstones so they don't clobber incoming cloud addons
-                val staleDeletions = preferencesRepository.supabasePendingDeletedAddonUrls.first()
-                if (staleDeletions.isNotEmpty()) {
-                    preferencesRepository.clearPendingDeletedAddonUrls(staleDeletions)
-                }
-
-                val account = CloudUserAccount(
-                    userId = session.userId,
-                    email = session.email,
-                    displayName = session.displayName,
-                    avatarUrl = session.avatarUrl,
-                    activeProfileId = profileManager.activeProfileId.value
-                )
-                restClient.upsertAccount(account)
-
-                val isSameOrGuestUser = (lastUserId == null || lastUserId == session.userId)
-                triggerSafeMergeAndSync(
-                    session = session,
-                    mergePreExistingLocal = isSameOrGuestUser
-                )
-            } finally {
-                isInitialRestoreInProgress.set(false)
-                SyncCoordinator.isGoogleInitialRestoreActive.set(false)
-            }
-
+            persistAndActivateSession(session = session, wasGuest = wasGuest)
             Result.success(session)
         } catch (e: Exception) {
             isInitialRestoreInProgress.set(false)
@@ -591,6 +775,11 @@ class SupabaseSyncManager private constructor(
         val session = currentSessionCache
         currentSessionCache = null
         preferencesRepository.clearSupabaseSession()
+        preferencesRepository.setGuestMode(false)
+        com.kuneplay.app.data.auth.AuthAccessGate.consumeStatusBanner()
+        com.kuneplay.app.data.auth.AuthAccessGate.setAuthMode(
+            com.kuneplay.app.data.auth.AuthMode.SIGNED_OUT
+        )
         com.kuneplay.app.data.gifts.GiftManager.getInstance(context).clearForSignOut()
         profileManager.stripLockedCosmetics(emptySet(), emptySet())
         _syncStatus.value = SyncStatus.IDLE
@@ -883,6 +1072,10 @@ class SupabaseSyncManager private constructor(
             return@withContext Result.success(Unit)
         }
 
+        if (!isConfigured() || !com.kuneplay.app.data.auth.AuthAccessGate.canSyncToCloud()) {
+            _syncStatus.value = SyncStatus.IDLE
+            return@withContext Result.success(Unit)
+        }
         val session = currentSessionCache ?: preferencesRepository.supabaseSession.first() ?: return@withContext Result.success(Unit)
         currentSessionCache = session
         val cloudSyncEnabled = preferencesRepository.supabaseCloudSyncEnabled.first()

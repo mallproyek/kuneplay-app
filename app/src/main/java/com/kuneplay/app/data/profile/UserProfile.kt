@@ -440,6 +440,9 @@ class ProfileManager private constructor(context: Context) {
     }
 
     fun updateProfile(updated: UserProfile): Boolean {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.EDIT_PROFILE)) {
+            return false
+        }
         val currentList = _profiles.value
         val index = currentList.indexOfFirst { it.id == updated.id }
         if (index == -1) return false
@@ -484,6 +487,9 @@ class ProfileManager private constructor(context: Context) {
         type: ProfileType = if (isKids) ProfileType.KIDS else ProfileType.STANDARD,
         equippedCosmetics: Map<String, String> = emptyMap(),
     ): UserProfile {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.EDIT_PROFILE)) {
+            return _activeProfile.value
+        }
         val finalPinHash = if (!pin.isNullOrBlank()) hashPin(pin) else pinHash
         val newProfile = UserProfile(
             id = UUID.randomUUID().toString(),
@@ -509,6 +515,9 @@ class ProfileManager private constructor(context: Context) {
     }
 
     fun addProfile(profile: UserProfile): UserProfile {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.EDIT_PROFILE)) {
+            return _activeProfile.value
+        }
         val finalProfile = if (!profile.pin.isNullOrBlank()) {
             profile.copy(
                 pin = null,
@@ -692,6 +701,9 @@ class ProfileManager private constructor(context: Context) {
     }
 
     fun deleteProfile(profileId: String): Boolean {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.EDIT_PROFILE)) {
+            return false
+        }
         if (_profiles.value.size <= 1) return false
         val normId = if (profileId == "primary_profile") "default_user" else profileId
         if (_profiles.value.none { it.id == normId }) return false

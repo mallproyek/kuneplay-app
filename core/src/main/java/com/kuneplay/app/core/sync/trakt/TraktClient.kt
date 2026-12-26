@@ -498,11 +498,14 @@ class TraktClient(
      * Endpoint: https://trakt.tv/oauth/authorize
      * Redirect URI is supplied via BuildConfig.TRAKT_REDIRECT_URI.
      */
+    fun isConfigured(redirectUri: String = REDIRECT_URI): Boolean =
+        clientId.isNotBlank() && isRedirectConfigured(redirectUri)
+
     fun getAuthorizationUrl(
         redirectUri: String = REDIRECT_URI,
         state: String? = null
     ): String {
-        if (redirectUri.isBlank()) return ""
+        if (clientId.isBlank() || redirectUri.isBlank()) return ""
         val randomBytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
         val verifier = Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes)
         pendingCodeVerifier = verifier
@@ -533,8 +536,9 @@ class TraktClient(
         redirectUri: String = REDIRECT_URI,
         codeVerifier: String? = null
     ): Result<TraktTokenResponse> = withContext(Dispatchers.IO) {
-        if (code.isBlank()) return@withContext Result.failure(IllegalArgumentException("Code cannot be blank"))
-        if (redirectUri.isBlank()) return@withContext Result.failure(IllegalStateException("Trakt redirect URI is not configured"))
+        if (code.isBlank()) return@withContext Result.failure(IllegalArgumentException("Kode otorisasi Trakt tidak boleh kosong."))
+        if (clientId.isBlank()) return@withContext Result.failure(IllegalStateException("Trakt belum dikonfigurasi (TRAKT_CLIENT_ID belum diisi)."))
+        if (redirectUri.isBlank()) return@withContext Result.failure(IllegalStateException("Redirect URI Trakt belum dikonfigurasi (TRAKT_REDIRECT_URI belum diisi)."))
         try {
             val verifier = codeVerifier?.ifBlank { null } ?: pendingCodeVerifier
             val body = mutableMapOf<String, String>(
@@ -602,8 +606,9 @@ class TraktClient(
         refreshToken: String,
         redirectUri: String = REDIRECT_URI
     ): Result<TraktTokenResponse> = withContext(Dispatchers.IO) {
-        if (refreshToken.isBlank()) return@withContext Result.failure(IllegalArgumentException("Refresh token cannot be blank"))
-        if (redirectUri.isBlank()) return@withContext Result.failure(IllegalStateException("Trakt redirect URI is not configured"))
+        if (refreshToken.isBlank()) return@withContext Result.failure(IllegalArgumentException("Refresh token Trakt tidak boleh kosong."))
+        if (clientId.isBlank()) return@withContext Result.failure(IllegalStateException("Trakt belum dikonfigurasi (TRAKT_CLIENT_ID belum diisi)."))
+        if (redirectUri.isBlank()) return@withContext Result.failure(IllegalStateException("Redirect URI Trakt belum dikonfigurasi (TRAKT_REDIRECT_URI belum diisi)."))
         try {
             val body = mutableMapOf<String, String>(
                 "refresh_token" to refreshToken,

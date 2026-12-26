@@ -911,8 +911,13 @@ fun MediaDetailsScreen(
                                             trailers = trailers,
                                             fallbackThumbUrl = detail.backdropUrl ?: detail.posterUrl,
                                             onTrailerClick = { trailer ->
-                                                activeTrailer = trailer
-                                                showTrailerDialog = true
+                                                if (com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(
+                                                        com.kuneplay.app.data.auth.ProtectedAction.PLAY_TRAILER
+                                                    )
+                                                ) {
+                                                    activeTrailer = trailer
+                                                    showTrailerDialog = true
+                                                }
                                             }
                                         )
                                         Spacer(modifier = Modifier.height(Dimens.spacing20))
@@ -1459,8 +1464,13 @@ fun MediaDetailsScreen(
                                                 trailers = trailers,
                                                 fallbackThumbUrl = detail.backdropUrl ?: detail.posterUrl,
                                                 onTrailerClick = { trailer ->
-                                                    activeTrailer = trailer
-                                                    showTrailerDialog = true
+                                                    if (com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(
+                                                            com.kuneplay.app.data.auth.ProtectedAction.PLAY_TRAILER
+                                                        )
+                                                    ) {
+                                                        activeTrailer = trailer
+                                                        showTrailerDialog = true
+                                                    }
                                                 }
                                             )
                                         }

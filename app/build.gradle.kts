@@ -108,11 +108,37 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  // These keys are parsed safely into com.kuneplay.app.core.BuildConfig by :core/build.gradle.kts
+  ignoreList.addAll(
+    listOf(
+      "SUBDL_API_KEY",
+      "TRAKT_CLIENT_ID",
+      "TRAKT_CLIENT_SECRET",
+      "SIMKL_CLIENT_ID",
+      "TMDB_API_KEY",
+      "FREEKZ_KEY_TOKEN",
+      "SUPABASE_URL",
+      "SUPABASE_ANON_KEY",
+      "GOOGLE_WEB_CLIENT_ID",
+      "GIFT_RECEIPT_PUBLIC_KEY",
+      "GIFT_WORKER_BASE_URL",
+      "FEEDBACK_WORKER_BASE_URL",
+      "TMDB_PROXY_BASE_URL",
+      "STATIC_CATALOG_BASE_URL",
+      "TRAKT_REDIRECT_URI",
+      "DEFAULT_PLUGIN_REPO_URL",
+      "APP_UPDATE_OWNER",
+      "APP_UPDATE_REPO",
+      "APP_UPDATE_AUTO_CHECK_ENABLED",
+      "IS_SIDELOAD_BUILD",
+    )
+  )
 }
 
 dependencies {
   implementation(project(":core"))
-  implementation(files(rootProject.file("core/libs/lib-nuvio-engine-android-0.1.6.aar")))
+  // Missing private binary from GitHub import; stubbed in core/src/main/java/com/nuvio/engine/NuvioEngineStub.kt
+  // implementation(files(rootProject.file("core/libs/lib-nuvio-engine-android-0.1.6.aar")))
 
   // AndroidX & Lifecycle
   implementation(libs.androidx.core.ktx)
