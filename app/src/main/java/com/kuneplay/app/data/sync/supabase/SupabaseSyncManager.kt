@@ -279,7 +279,7 @@ class SupabaseSyncManager private constructor(
             com.kuneplay.app.core.BuildConfig.SUPABASE_ANON_KEY.isNotBlank()
 
     fun isGoogleSignInConfigured(): Boolean =
-        isConfigured() && BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()
+        isConfigured() && BuildConfig.GOOGLE_WEB_CLIENT_ID.trim().isNotBlank()
 
     init {
         scope.launch {
@@ -538,7 +538,7 @@ class SupabaseSyncManager private constructor(
                     IllegalStateException("Sinkronisasi Supabase belum dikonfigurasi (SUPABASE_URL atau SUPABASE_ANON_KEY belum diisi).")
                 )
             }
-            val serverClientId = BuildConfig.GOOGLE_WEB_CLIENT_ID
+            val serverClientId = BuildConfig.GOOGLE_WEB_CLIENT_ID.trim()
             if (serverClientId.isBlank()) {
                 return@withContext Result.failure(
                     IllegalStateException("Login Google belum dikonfigurasi (GOOGLE_WEB_CLIENT_ID belum diisi).")
@@ -553,7 +553,7 @@ class SupabaseSyncManager private constructor(
                 gmsAvailability == ConnectionResult.SERVICE_INVALID
             ) {
                 return@withContext Result.failure(
-                    Exception("Google Play Services is disabled or unavailable on this device. Enable Google Play Services in Android Settings and try again.")
+                    Exception("Layanan Google Play tidak tersedia atau dinonaktifkan di perangkat ini. Aktifkan Google Play Services di Pengaturan Android lalu coba lagi.")
                 )
             }
 
@@ -568,7 +568,7 @@ class SupabaseSyncManager private constructor(
             )
             if (tokenPairResult.isFailure) {
                 return@withContext Result.failure(
-                    tokenPairResult.exceptionOrNull() ?: Exception("Google sign-in unavailable")
+                    tokenPairResult.exceptionOrNull() ?: Exception("Login Google tidak tersedia saat ini.")
                 )
             }
             val (idToken, effectiveRawNonce) = tokenPairResult.getOrThrow()
@@ -631,7 +631,7 @@ class SupabaseSyncManager private constructor(
             }
             val err = attempt.exceptionOrNull()
             if (err is GetCredentialCancellationException) {
-                return Result.failure(Exception("Sign in cancelled by user"))
+                return Result.failure(Exception("Login Google dibatalkan."))
             }
             if (err is Exception) {
                 Log.w(TAG, "CredentialManager tier (${option::class.java.simpleName}) failed; trying next fallback", err)
@@ -648,7 +648,7 @@ class SupabaseSyncManager private constructor(
             }
             val legacyErr = legacyResult.exceptionOrNull()
             if (legacyErr is LegacySignInCancelledException) {
-                return Result.failure(Exception("Sign in cancelled by user"))
+                return Result.failure(Exception("Login Google dibatalkan."))
             }
             if (legacyErr != null) {
                 Log.w(TAG, "Legacy GoogleSignIn fallback also failed", legacyErr)
@@ -658,10 +658,10 @@ class SupabaseSyncManager private constructor(
 
         val friendlyMessage = when (lastCredentialFailure) {
             is NoCredentialException ->
-                "No Google account found on this device or Google Play Services credential provider is unavailable. Add a Google account in Android Settings and try again."
+                "Tidak ada akun Google yang ditemukan di perangkat ini atau Credential Manager belum tersedia. Tambahkan akun Google di Pengaturan Android lalu coba lagi."
             is GetCredentialException ->
-                "Google sign-in unavailable: ${lastCredentialFailure.message ?: "Credential Manager error"}"
-            else -> lastCredentialFailure?.message ?: "Google sign-in unavailable"
+                "Login Google gagal: ${lastCredentialFailure.message ?: "terjadi kesalahan pada Credential Manager"}"
+            else -> lastCredentialFailure?.message ?: "Login Google tidak tersedia saat ini."
         }
         return Result.failure(Exception(friendlyMessage, lastCredentialFailure))
     }
@@ -734,17 +734,23 @@ class SupabaseSyncManager private constructor(
                         if (!token.isNullOrBlank()) {
                             complete(Result.success(token))
                         } else {
-                            complete(Result.failure(IllegalStateException("Google account returned an empty ID token.")))
+                            complete(Result.failure(IllegalStateException("Akun Google mengembalikan token ID kosong. Pastikan GOOGLE_WEB_CLIENT_ID sudah sesuai.")))
                         }
                     } catch (e: ApiException) {
                         if (e.statusCode == CommonStatusCodes.CANCELED ||
                             e.statusCode == GoogleSignInStatusCodes.SIGN_IN_CANCELLED
                         ) {
                             complete(Result.failure(LegacySignInCancelledException()))
+                        } else if (e.statusCode == CommonStatusCodes.DEVELOPER_ERROR) {
+                            complete(
+                                Result.failure(
+                                    Exception("Konfigurasi Login Google belum cocok (kode 10). Periksa SHA-1 keystore, package name com.kuneplay.app, dan GOOGLE_WEB_CLIENT_ID di Google Cloud Console.")
+                                )
+                            )
                         } else {
                             complete(
                                 Result.failure(
-                                    Exception("Google Play Services sign-in failed (code ${e.statusCode}). Please check your Google account and Play Services.")
+                                    Exception("Login Google Play Services gagal (kode ${e.statusCode}). Periksa akun Google dan Layanan Google Play Anda.")
                                 )
                             )
                         }
@@ -766,7 +772,7 @@ class SupabaseSyncManager private constructor(
         }
     }
 
-    private class LegacySignInCancelledException : Exception("Sign in cancelled by user")
+    private class LegacySignInCancelledException : Exception("Login Google dibatalkan.")
 
     suspend fun signOut(): Result<Unit> = withContext(Dispatchers.IO) {
         sessionGeneration.incrementAndGet()

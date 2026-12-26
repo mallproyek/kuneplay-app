@@ -487,6 +487,7 @@ fun OnboardingScreen(
                             topRowPosters = postersState.topRowPosters,
                             bottomRowPosters = postersState.bottomRowPosters,
                             isLoading = postersState.isLoading,
+                            showGoogleSignIn = syncManager.isGoogleSignInConfigured(),
                             isSigningIn = isSigningInWithGoogle,
                             signInError = googleSignInError,
                             onGoogleSignIn = {
@@ -674,6 +675,7 @@ private fun OnboardingPage1Welcome(
     topRowPosters: List<ShowcasePosterItem> = ShowcaseRowTop,
     bottomRowPosters: List<ShowcasePosterItem> = ShowcaseRowBottom,
     isLoading: Boolean = false,
+    showGoogleSignIn: Boolean = false,
     isSigningIn: Boolean = false,
     signInError: String? = null,
     onGoogleSignIn: () -> Unit = {},
@@ -744,23 +746,25 @@ private fun OnboardingPage1Welcome(
 
                     Spacer(modifier = Modifier.height(if (windowDims.isCompactHeight) Dimens.spacing16 else Dimens.spacing24))
 
-                    OnboardingGoogleSignInButton(
-                        isLoading = isSigningIn,
-                        onClick = onGoogleSignIn,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    if (!signInError.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(Dimens.spacing8))
-                        Text(
-                            text = signInError,
-                            style = AppGlassTypography.caption.copy(color = EuthopiarColors.DestructiveText),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
+                    if (showGoogleSignIn) {
+                        OnboardingGoogleSignInButton(
+                            isLoading = isSigningIn,
+                            onClick = onGoogleSignIn,
+                            modifier = Modifier.fillMaxWidth()
                         )
-                    }
 
-                    Spacer(modifier = Modifier.height(Dimens.spacing12))
+                        if (!signInError.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(Dimens.spacing8))
+                            Text(
+                                text = signInError,
+                                style = AppGlassTypography.caption.copy(color = EuthopiarColors.DestructiveText),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(Dimens.spacing12))
+                    }
 
                     OnboardingWhitePillButton(
                         text = stringResource(R.string.onboarding_continue_guest),
@@ -818,23 +822,25 @@ private fun OnboardingPage1Welcome(
 
                 Spacer(modifier = Modifier.height(Dimens.spacing24))
 
-                OnboardingGoogleSignInButton(
-                    isLoading = isSigningIn,
-                    onClick = onGoogleSignIn,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                if (!signInError.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(Dimens.spacing8))
-                    Text(
-                        text = signInError,
-                        style = AppGlassTypography.caption.copy(color = EuthopiarColors.DestructiveText),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                if (showGoogleSignIn) {
+                    OnboardingGoogleSignInButton(
+                        isLoading = isSigningIn,
+                        onClick = onGoogleSignIn,
+                        modifier = Modifier.fillMaxWidth()
                     )
-                }
 
-                Spacer(modifier = Modifier.height(Dimens.spacing12))
+                    if (!signInError.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(Dimens.spacing8))
+                        Text(
+                            text = signInError,
+                            style = AppGlassTypography.caption.copy(color = EuthopiarColors.DestructiveText),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(Dimens.spacing12))
+                }
 
                 OnboardingWhitePillButton(
                     text = stringResource(R.string.onboarding_continue_guest),

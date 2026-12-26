@@ -164,4 +164,72 @@ class AuthAccessAndSessionTest {
             AuthAccessGate.statusBannerMessage.value
         )
     }
+
+    @Test
+    fun google_id_token_exchange_omits_null_nonce_and_includes_raw_nonce_when_present() = runBlocking {
+        val capturedBodies = mutableListOf<String>()
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val buffer = okio.Buffer()
+                chain.request().body?.writeTo(buffer)
+                capturedBodies.add(buffer.readUtf8())
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(
+                        """{"access_token":"tok","token_type":"bearer","expires_in":3600,"refresh_token":"ref","user":{"id":"u1","email":"u@contoh.id"}}"""
+                            .toResponseBody("application/json".toMediaType())
+                    )
+                    .build()
+            }
+            .build()
+
+        val authClient = SupabaseAuthClient(
+            supabaseUrl = "https://example.supabase.co",
+            anonKey = "test-anon-key",
+            httpClient = client
+        )
+
+        val withNonce = authClient.signInWithGoogleIdToken("google-id-token-1", "raw-nonce-123")
+        val withoutNonce = authClient.signInWithGoogleIdToken("google-id-token-2", null)
+
+        assertTrue(withNonce.isSuccess)
+        assertTrue(withoutNonce.isSuccess)
+        assertEquals("u1", withNonce.getOrThrow().userId)
+        assertTrue(capturedBodies[0].contains(""""provider":"google""""))
+        assertTrue(capturedBodies[0].contains(""""id_token":"google-id-token-1""""))
+        assertTrue(capturedBodies[0].contains(""""nonce":"raw-nonce-123""""))
+        assertTrue(capturedBodies[1].contains(""""id_token":"google-id-token-2""""))
+        assertFalse(capturedBodies[1].contains("nonce"))
+    }
+
+    @Test
+    fun google_id_token_error_maps_to_indonesian() = runBlocking {
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(400)
+                    .message("Bad Request")
+                    .body(
+                        """{"error":"invalid_request","msg":"Unacceptable audience in id_token"}"""
+                            .toResponseBody("application/json".toMediaType())
+                    )
+                    .build()
+            }
+            .build()
+
+        val authClient = SupabaseAuthClient(
+            supabaseUrl = "https://example.supabase.co",
+            anonKey = "test-anon-key",
+            httpClient = client
+        )
+
+        val result = authClient.signInWithGoogleIdToken("bad-token", null)
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message?.contains("GOOGLE_WEB_CLIENT_ID") == true)
+    }
 }

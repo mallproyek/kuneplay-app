@@ -6,7 +6,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -34,32 +36,40 @@ class SupabaseAuthClient(
         if (!isConfigured()) {
             return@withContext Result.failure(IllegalStateException("Sinkronisasi Supabase belum dikonfigurasi."))
         }
+        val cleanToken = idToken.trim()
+        if (cleanToken.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("Token ID Google kosong. Silakan coba masuk kembali."))
+        }
         try {
-            val reqBody = SupabaseIdTokenRequest(
-                provider = "google",
-                idToken = idToken,
-                nonce = nonce
-            )
+            val cleanNonce = nonce?.trim()?.takeIf { it.isNotEmpty() }
+            val payload = buildJsonObject {
+                put("provider", "google")
+                put("id_token", cleanToken)
+                if (cleanNonce != null) {
+                    put("nonce", cleanNonce)
+                }
+            }.toString()
             val request = Request.Builder()
                 .url("$supabaseUrl/auth/v1/token?grant_type=id_token")
                 .header("apikey", anonKey)
                 .header("Content-Type", "application/json")
-                .post(json.encodeToString(reqBody).toRequestBody(jsonMediaType))
+                .post(payload.toRequestBody(jsonMediaType))
                 .build()
 
             httpClient.newCall(request).execute().use { response ->
                 updateClockSkew(response.header("Date"))
-                if (!response.isSuccessful) {
-                    val err = response.body?.string() ?: ""
-                    return@withContext Result.failure(IOException("Google Sign-In failed [HTTP ${response.code}]: $err"))
-                }
                 val raw = response.body?.string() ?: ""
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(
+                        IOException(mapGoogleIdTokenErrorToIndonesian(response.code, raw))
+                    )
+                }
                 val tokenResp = json.decodeFromString<SupabaseAuthTokenResponse>(raw)
                 val session = mapToSession(tokenResp)
                 Result.success(session)
             }
         } catch (e: Exception) {
-            Result.failure(e)
+            Result.failure(IOException(mapNetworkErrorToIndonesian(e)))
         }
     }
 
@@ -384,6 +394,27 @@ class SupabaseAuthClient(
             code >= 500 ->
                 "Server autentikasi sedang bermasalah. Coba beberapa saat lagi."
             else -> fallback
+        }
+    }
+
+    private fun mapGoogleIdTokenErrorToIndonesian(code: Int, rawBody: String): String {
+        val lower = rawBody.lowercase(Locale.ROOT)
+        return when {
+            lower.contains("provider is not enabled") || lower.contains("unsupported provider") ->
+                "Login Google belum diaktifkan di Supabase Auth."
+            lower.contains("unacceptable audience") || lower.contains("invalid audience") || lower.contains("aud") ->
+                "Token ID Google ditolak: periksa kecocokan GOOGLE_WEB_CLIENT_ID dengan Client ID Google di Supabase."
+            lower.contains("nonce") ->
+                "Verifikasi keamanan (nonce) login Google gagal. Silakan coba masuk kembali."
+            lower.contains("rate limit") || code == 429 ->
+                "Terlalu banyak percobaan login. Tunggu beberapa saat lalu coba lagi."
+            lower.contains("bad_id_token") || lower.contains("invalid id_token") || lower.contains("invalid jwt") ->
+                "Token ID Google tidak valid atau sudah kedaluwarsa. Silakan coba lagi."
+            code == 401 || code == 403 ->
+                "Autentikasi Google ditolak oleh server. Pastikan konfigurasi OAuth dan Supabase sudah sesuai."
+            code >= 500 ->
+                "Server autentikasi sedang bermasalah. Coba beberapa saat lagi."
+            else -> "Gagal masuk dengan Google [HTTP $code]. Silakan coba lagi."
         }
     }
 
