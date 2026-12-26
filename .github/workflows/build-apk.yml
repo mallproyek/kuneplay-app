@@ -36,6 +36,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Restore persistent debug keystore
+        shell: bash
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
@@ -43,24 +44,59 @@ jobs:
             echo "Menggunakan debug.keystore yang sudah tersedia."
             echo "KEYSTORE_FROM_SECRET=false" >> "$GITHUB_ENV"
           elif [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-            umask 077
-            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore
-            chmod 600 debug.keystore
             echo "KEYSTORE_FROM_SECRET=true" >> "$GITHUB_ENV"
-            echo "Berhasil memulihkan debug.keystore dari secret DEBUG_KEYSTORE_BASE64."
+            umask 077
+            if ! printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore; then
+              echo "::error::Gagal melakukan decode Base64 dari secret DEBUG_KEYSTORE_BASE64. Pastikan nilai secret disalin utuh tanpa teks tambahan."
+              exit 1
+            fi
+            if [ ! -s debug.keystore ]; then
+              echo "::error::File debug.keystore hasil decode kosong (0 byte). Periksa isi secret DEBUG_KEYSTORE_BASE64."
+              exit 1
+            fi
+            chmod 600 debug.keystore
+            KEYSTORE_BYTES=$(wc -c < debug.keystore | tr -d '[:space:]')
+            echo "Berhasil memulihkan debug.keystore dari secret DEBUG_KEYSTORE_BASE64 (${KEYSTORE_BYTES} byte)."
           else
             echo "::error::Secret DEBUG_KEYSTORE_BASE64 belum diatur. Tambahkan secret DEBUG_KEYSTORE_BASE64 di GitHub Repository Settings -> Secrets and variables -> Actions agar SHA-1 selalu sama di setiap build."
             exit 1
           fi
 
       - name: Print debug keystore SHA-1 and SHA-256
+        shell: bash
         run: |
-          CERT_INFO=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E 'Alias name:|Owner:|Valid from:|SHA1:|SHA256:')
-          echo "$CERT_INFO"
+          set +e
+          KEYTOOL_RAW=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>&1)
+          KEYTOOL_EXIT=$?
+          set -e
+
+          echo "=== Output mentah keytool ==="
+          echo "$KEYTOOL_RAW"
+          echo "=== Akhir output mentah keytool (exit code: ${KEYTOOL_EXIT}) ==="
+
+          if [ "$KEYTOOL_EXIT" -ne 0 ]; then
+            KEYSTORE_BYTES=$(wc -c < debug.keystore 2>/dev/null | tr -d '[:space:]' || echo "0")
+            echo "::error::keytool gagal membaca debug.keystore (exit code ${KEYTOOL_EXIT}, ukuran file: ${KEYSTORE_BYTES} byte). Pastikan secret DEBUG_KEYSTORE_BASE64 valid, password 'android', dan alias 'androiddebugkey'."
+            echo "=== Diagnostik daftar alias (tanpa filter alias) ==="
+            keytool -list -keystore debug.keystore -storepass android 2>&1 || true
+            exit "$KEYTOOL_EXIT"
+          fi
+
+          CERT_INFO=$(printf '%s\n' "$KEYTOOL_RAW" | grep -iE '^[[:space:]]*(Alias name:|Owner:|Valid from:|SHA-?1:|SHA-?256:)' || true)
+
+          echo "=== Ringkasan Fingerprint ==="
+          if [ -n "$CERT_INFO" ]; then
+            echo "$CERT_INFO"
+            SUMMARY_BODY="$CERT_INFO"
+          else
+            echo "::warning::Pola filter grep tidak menemukan baris fingerprint; menampilkan output mentah keytool di Summary."
+            SUMMARY_BODY="$KEYTOOL_RAW"
+          fi
+
           {
             echo "### Debug Keystore Fingerprint"
             echo '```text'
-            echo "$CERT_INFO"
+            echo "$SUMMARY_BODY"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
