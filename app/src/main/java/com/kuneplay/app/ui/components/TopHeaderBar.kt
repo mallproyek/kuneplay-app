@@ -27,8 +27,13 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.ui.platform.testTag
+import com.kuneplay.app.core.streak.StreakState
+import com.kuneplay.app.ui.theme.Accent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -348,6 +353,8 @@ fun TopHeaderBar(
     hazeState: HazeState? = null,
     hasUpdateAvailable: Boolean = false,
     onUpdateBadgeClick: (() -> Unit)? = null,
+    streakState: StreakState? = null,
+    onStreakClick: (() -> Unit)? = null,
     liquidBackdropController: LiquidBackdropController? = null
 ) {
     val context = LocalContext.current
@@ -427,6 +434,36 @@ fun TopHeaderBar(
                     Modifier
                 }
             ) {
+                if (streakState != null && !streakState.isGuest && streakState.isReady) {
+                    val isStreakLit = streakState.isTodayCompleted
+                    val streakCd = stringResource(
+                        if (isStreakLit) R.string.streak_header_cd_active else R.string.streak_header_cd_inactive
+                    )
+                    HeaderGlassActionButton(
+                        onClickLabel = streakCd,
+                        onClick = { onStreakClick?.invoke() },
+                        floatingOverArtwork = isButtonsFloatingOverArtwork,
+                        hazeState = hazeState,
+                        isAmoled = isAmoled,
+                        reduceMotion = reduceMotion,
+                        enabled = onStreakClick != null,
+                        modifier = Modifier.testTag("header_streak_flame_button"),
+                    ) { pressProgress ->
+                        Icon(
+                            imageVector = Icons.Rounded.LocalFireDepartment,
+                            contentDescription = streakCd,
+                            tint = if (isStreakLit) Accent else EuthopiarColors.TextWhite54,
+                            modifier = Modifier
+                                .size(Dimens.iconS)
+                                .liquidButtonIconMotion(
+                                    pressProgress = pressProgress,
+                                    nudgeY = -1.dp,
+                                    scaleBoost = 0.14f,
+                                    reduceMotion = reduceMotion
+                                )
+                        )
+                    }
+                }
                 if (hasUpdateAvailable && onUpdateBadgeClick != null) {
                     HeaderGlassActionButton(
                         onClickLabel = "Update available",

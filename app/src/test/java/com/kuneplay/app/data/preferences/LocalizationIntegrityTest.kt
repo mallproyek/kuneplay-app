@@ -206,9 +206,13 @@ class LocalizationIntegrityTest {
             xmlTags.add(attr)
         }
 
-        val expectedTags = AppLanguage.entries
-            .filter { it != AppLanguage.SYSTEM }
-            .map { it.tag }
+        val expectedTags = if (AppLocaleManager.LANGUAGE_PICKER_ENABLED) {
+            AppLanguage.entries
+                .filter { it != AppLanguage.SYSTEM }
+                .map { it.tag }
+        } else {
+            AppLocaleManager.selectableLanguages.map { it.tag }
+        }
 
         assertEquals(
             "Duplicate tags in locales_config.xml",
@@ -216,7 +220,7 @@ class LocalizationIntegrityTest {
             xmlTags.toSet().size,
         )
         assertEquals(
-            "locales_config.xml tags must match non-system AppLanguage entries",
+            "locales_config.xml tags must match active AppLocaleManager languages",
             expectedTags.toSet(),
             xmlTags.toSet(),
         )

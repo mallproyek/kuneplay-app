@@ -216,6 +216,19 @@ data class CloudUserAddon(
 )
 
 @Serializable
+data class CloudWatchActivityItem(
+    @SerialName("user_id") val userId: String,
+    @SerialName("device_id") val deviceId: String = com.kuneplay.app.core.streak.DEFAULT_WATCH_DEVICE_ID,
+    @SerialName("profile_id") val profileId: String = com.kuneplay.app.core.streak.ACCOUNT_WATCH_PROFILE_ID,
+    @SerialName("activity_date") val activityDate: String,
+    @SerialName("watch_seconds") val watchSeconds: Int = 0,
+    @SerialName("sessions_count") val sessionsCount: Int = 1,
+    @SerialName("last_media_id") val lastMediaId: String? = null,
+    @SerialName("client_updated_at_ms") val clientUpdatedAtMs: Long = System.currentTimeMillis(),
+    @SerialName("updated_at") val updatedAt: String? = null
+)
+
+@Serializable
 data class CloudSyncBundle(
     val profiles: List<CloudUserProfile> = emptyList(),
     val settings: CloudUserSettings? = null,

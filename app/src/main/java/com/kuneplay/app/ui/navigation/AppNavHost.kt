@@ -867,6 +867,20 @@ fun AppNavHost(
                         { navController.navigateSafely("settings/gifts") }
                     } else null,
                     onOpenRecommender = { navController.navigateSafely("recommender") },
+                    onOpenProfile = {
+                        if (isGuestMode) {
+                            com.kuneplay.app.data.auth.AuthAccessGate.notifySignInRequired(
+                                com.kuneplay.app.data.auth.ProtectedAction.VIEW_PROFILE
+                            )
+                        } else {
+                            navController.navigateSafely(NavTab.PROFILE.route)
+                        }
+                    },
+                    onOpenLogin = {
+                        com.kuneplay.app.data.auth.AuthAccessGate.setAuthMode(
+                            com.kuneplay.app.data.auth.AuthMode.SIGNED_OUT
+                        )
+                    },
                     modifier = Modifier
                         .fillMaxSize()
                         .then(navbarHazeModifier),

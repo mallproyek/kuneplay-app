@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -103,6 +104,8 @@ fun SettingsRootScreen(
     val tvSavedDevice by tvManager.savedTv.collectAsState()
     val giftManager = remember(context) { com.kuneplay.app.data.gifts.GiftManager.getInstance(context) }
     val unopenedGiftsCount by giftManager.unopenedGiftsCount.collectAsState()
+    val streakRepository = remember(context) { com.kuneplay.app.data.streak.StreakRepository.getInstance(context) }
+    val streakState by streakRepository.streakState.collectAsStateWithLifecycle()
 
     val isAmoled = LocalAmoledMode.current
     val reduceMotion = LocalReduceMotion.current
@@ -449,6 +452,24 @@ fun SettingsRootScreen(
                         }
 
                         Spacer(modifier = Modifier.height(Dimens.spacing12))
+                    }
+                }
+
+                // 3a. Fase 9: Watching Streak Card (current + longest streak, hidden for Guest)
+                if (!streakState.isGuest && streakState.isReady) {
+                    item(key = "profile_streak_card") {
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = Dimens.spacing20)
+                                .padding(bottom = Dimens.spacing12)
+                                .gpuStaggeredEntrance(
+                                    key = "profile_streak_card",
+                                    index = 1,
+                                    revealedKeys = revealedKeys
+                                )
+                        ) {
+                            com.kuneplay.app.ui.profile.ProfileStreakCard(state = streakState)
+                        }
                     }
                 }
 

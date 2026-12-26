@@ -1015,4 +1015,18 @@
     <!-- End Home Screen Catalog & Widget Localization -->
     <string name="tmdb_logo_cd">Logo TMDB</string>
     <string name="tmdb_attribution_notice">Produk ini memakai TMDB API tetapi tidak didukung atau disertifikasi oleh TMDB.</string>
+
+    <!-- Fase 9: Streak Menonton -->
+    <string name="streak_days_consecutive" translatable="false">%1$d hari berturut-turut</string>
+    <string name="streak_start_prompt" translatable="false">Tonton %1$d menit hari ini untuk mulai streak</string>
+    <string name="streak_progress_label" translatable="false">%1$d dari %2$d menit</string>
+    <string name="streak_progress_done" translatable="false">%1$d dari %2$d menit • Tercapai</string>
+    <string name="streak_longest_label" translatable="false">Terpanjang: %1$d hari</string>
+    <string name="streak_guest_cta" translatable="false">Masuk untuk mulai streak</string>
+    <string name="streak_header_cd_active" translatable="false">Streak hari ini tercapai</string>
+    <string name="streak_header_cd_inactive" translatable="false">Streak menonton hari ini</string>
+    <string name="streak_profile_title" translatable="false">Streak Menonton</string>
+    <string name="streak_profile_current" translatable="false">Streak saat ini</string>
+    <string name="streak_profile_longest" translatable="false">Streak terpanjang</string>
+    <string name="streak_profile_days_value" translatable="false">%1$d hari</string>
 </resources>

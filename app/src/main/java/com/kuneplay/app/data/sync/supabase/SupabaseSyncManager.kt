@@ -783,6 +783,7 @@ class SupabaseSyncManager private constructor(
         preferencesRepository.clearSupabaseSession()
         preferencesRepository.setGuestMode(false)
         com.kuneplay.app.data.auth.AuthAccessGate.consumeStatusBanner()
+        runCatching { com.kuneplay.app.data.streak.StreakRepository.getInstance(context).onSignOut() }
         com.kuneplay.app.data.auth.AuthAccessGate.setAuthMode(
             com.kuneplay.app.data.auth.AuthMode.SIGNED_OUT
         )
@@ -1365,6 +1366,12 @@ class SupabaseSyncManager private constructor(
                     forceRefresh = forceFull || isInitialSignInRestore
                 )
 
+                // Sync daily watch_activity for account-level viewing streaks (non-fatal)
+                runCatching {
+                    com.kuneplay.app.data.streak.StreakRepository.getInstance(context)
+                        .syncWithSupabase(userId = userId)
+                }
+
                 if (firstSyncError != null) {
                     val err = firstSyncError!!
                     _syncStatus.value = SyncStatus.ERROR
@@ -1927,6 +1934,22 @@ class SupabaseSyncManager private constructor(
         } catch (e: Exception) {
             Log.w(TAG, "Creator Gift sync skipped: ${e.message}")
         }
+    }
+
+    internal suspend fun upsertWatchActivityBatch(
+        items: List<CloudWatchActivityItem>
+    ): Result<Unit> {
+        if (!isConfigured() || !com.kuneplay.app.data.auth.AuthAccessGate.canSyncToCloud()) {
+            return Result.failure(IllegalStateException("Cloud sync unavailable"))
+        }
+        return restClient.upsertWatchActivityBatch(items)
+    }
+
+    internal suspend fun pullWatchActivity(userId: String): Result<List<CloudWatchActivityItem>> {
+        if (!isConfigured() || !com.kuneplay.app.data.auth.AuthAccessGate.canSyncToCloud()) {
+            return Result.failure(IllegalStateException("Cloud sync unavailable"))
+        }
+        return restClient.pullWatchActivity(userId)
     }
 
     private fun sanitizeCloudUrl(url: String?): String? {

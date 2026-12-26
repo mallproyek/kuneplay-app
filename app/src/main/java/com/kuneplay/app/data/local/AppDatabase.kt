@@ -8,8 +8,14 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [WatchlistEntity::class, PlaybackHistoryEntity::class, TopTenEntity::class, DownloadAuthContextEntity::class],
-    version = 8,
+    entities = [
+        WatchlistEntity::class,
+        PlaybackHistoryEntity::class,
+        TopTenEntity::class,
+        DownloadAuthContextEntity::class,
+        WatchActivityEntity::class,
+    ],
+    version = 9,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -17,6 +23,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun playbackHistoryDao(): PlaybackHistoryDao
     abstract fun topTenDao(): TopTenDao
     abstract fun downloadAuthContextDao(): DownloadAuthContextDao
+    abstract fun watchActivityDao(): WatchActivityDao
 
     companion object {
         @Volatile
@@ -34,6 +41,36 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `watch_activity` (
+                        `id` TEXT NOT NULL,
+                        `userId` TEXT NOT NULL,
+                        `deviceId` TEXT NOT NULL,
+                        `profileId` TEXT NOT NULL,
+                        `activityDate` TEXT NOT NULL,
+                        `watchSeconds` INTEGER NOT NULL,
+                        `sessionsCount` INTEGER NOT NULL,
+                        `lastMediaId` TEXT,
+                        `isSynced` INTEGER NOT NULL,
+                        `clientUpdatedAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_watch_activity_userId_activityDate` " +
+                        "ON `watch_activity` (`userId`, `activityDate`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_watch_activity_userId_isSynced` " +
+                        "ON `watch_activity` (`userId`, `isSynced`)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -41,7 +78,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "kuneplay_database"
                 )
-                .addMigrations(MIGRATION_7_8)
+                .addMigrations(MIGRATION_7_8, MIGRATION_8_9)
                 .fallbackToDestructiveMigrationFrom(1, 2, 3, 4, 5, 6)
                 .build()
                 .also { instance = it }

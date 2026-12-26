@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
@@ -111,6 +112,8 @@ fun HomeScreen(
     onNavigateToPluginManager: (() -> Unit)? = null,
     onOpenGiftBox: (() -> Unit)? = null,
     onOpenRecommender: (() -> Unit)? = null,
+    onOpenProfile: (() -> Unit)? = null,
+    onOpenLogin: (() -> Unit)? = null,
     viewModel: HomeViewModel = viewModel(),
     registry: PluginRegistry = PluginRegistry.Default,
     liquidBackdropController: LiquidBackdropController? = null,
@@ -151,6 +154,10 @@ fun HomeScreen(
     val skippedUpdateVersion by preferencesRepository.skippedUpdateVersion.collectAsState(initial = "")
     var showUpdateDialog by remember { mutableStateOf(false) }
     var showDonationDialog by remember { mutableStateOf(false) }
+    val streakRepository = remember(context) {
+        com.kuneplay.app.data.streak.StreakRepository.getInstance(context)
+    }
+    val streakState by streakRepository.streakState.collectAsStateWithLifecycle()
 
     // Notify AppLaunchCoordinator when Home catalog data is ready for dynamic early release
     LaunchedEffect(uiState) {
@@ -625,6 +632,28 @@ fun HomeScreen(
                                 }
                             }
 
+                            // 2.5 Fase 9: Compact Liquid Glass Streak Card (below header/hero, above content list)
+                            item(key = "home_streak_card", contentType = "streak_card") {
+                                HomeStreakCard(
+                                    state = streakState,
+                                    onOpenProfile = { onOpenProfile?.invoke() },
+                                    onOpenLogin = {
+                                        if (onOpenLogin != null) {
+                                            onOpenLogin()
+                                        } else {
+                                            com.kuneplay.app.data.auth.AuthAccessGate.setAuthMode(
+                                                com.kuneplay.app.data.auth.AuthMode.SIGNED_OUT
+                                            )
+                                        }
+                                    },
+                                    hazeState = homeHazeState,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .adaptiveHorizontalSafePadding()
+                                        .padding(top = Dimens.spacing8, bottom = Dimens.spacing8),
+                                )
+                            }
+
                             // 3. Continue Watching Row
                             if (continueWatching.isNotEmpty() || keepContinueWatchingShelfAlive) {
                                 item(key = "continue_watching", contentType = "continue_watching") {
@@ -892,6 +921,8 @@ fun HomeScreen(
                 hazeState = if (isPreviewActive) null else homeHazeState,
                 hasUpdateAvailable = updateState is UpdateCheckState.UpdateAvailable,
                 onUpdateBadgeClick = { showUpdateDialog = true },
+                streakState = streakState,
+                onStreakClick = { onOpenProfile?.invoke() },
                 liquidBackdropController = if (isPreviewActive) null else liquidBackdropController
             )
             Box(modifier = Modifier.adaptiveHorizontalSafePadding()) {

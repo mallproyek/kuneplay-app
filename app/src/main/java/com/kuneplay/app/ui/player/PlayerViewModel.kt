@@ -458,6 +458,14 @@ class PlayerViewModel(
     private var lastPeerCount: Int = 0
     private var starvationConsecutiveSeconds: Int = 0
     private var continuousPlayTimeMs: Long = 0L
+    private var lastStreakTickElapsedMs: Long = 0L
+    private var streakRemainderMs: Long = 0L
+    private val streakRepository by lazy {
+        com.kuneplay.app.data.streak.StreakRepository.getInstance(getApplication())
+    }
+    private val streakProfileManager by lazy {
+        com.kuneplay.app.data.profile.ProfileManager.getInstance(getApplication())
+    }
     private val boostedTiersForSession = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private var pendingQualityOption: VideoQualityOption? = null
     private var pendingServerOption: ServerSourceOption? = null
@@ -1133,6 +1141,7 @@ class PlayerViewModel(
                                 scrobbleAction = "stop"
                             )
                             playbackSyncCoordinator.onPlaybackEndedOrExited(endSaveJob)
+                            flushStreakSafely(triggerSync = true)
                             if (_uiState.value.selectedSleepTimer == SleepTimerOption.END_OF_EPISODE) {
                                 _uiState.update { it.copy(selectedSleepTimer = SleepTimerOption.OFF) }
                                 showToast("Bedtime sleep timer: paused at end of episode")
@@ -1183,6 +1192,7 @@ class PlayerViewModel(
                     if (resumeGuard.phase == ResumeGuardPhase.LANDED) {
                         playbackSyncCoordinator.onPlaybackPaused()
                     }
+                    flushStreakSafely(triggerSync = false)
                 }
             }
 
@@ -5914,6 +5924,41 @@ class PlayerViewModel(
                         }
                     }
 
+                    // Fase 9: Lightweight monotonic playback tracking for account-level streak.
+                    // Excludes pause, buffering, live TV (unless offline), and Guest mode; zero DB writes per second.
+                    val isEligibleStreakPlayback = player.isPlaying &&
+                        !isBuffering &&
+                        player.playbackState == Player.STATE_READY &&
+                        !com.kuneplay.app.data.auth.AuthAccessGate.isGuestMode() &&
+                        com.kuneplay.app.data.auth.AuthAccessGate.isAuthenticated() &&
+                        (activePlaybackIsOffline || _uiState.value.isOfflinePlayback ||
+                            (!isCurrentLiveStream && currentType != MediaType.LIVE_TV && !_uiState.value.isLiveStream))
+                    if (isEligibleStreakPlayback) {
+                        val nowElapsed = android.os.SystemClock.elapsedRealtime()
+                        if (lastStreakTickElapsedMs == 0L) {
+                            lastStreakTickElapsedMs = nowElapsed
+                        } else {
+                            val deltaMs = (nowElapsed - lastStreakTickElapsedMs).coerceIn(0L, 2_500L)
+                            lastStreakTickElapsedMs = nowElapsed
+                            streakRemainderMs += deltaMs
+                            if (streakRemainderMs >= 1_000L) {
+                                val wholeSeconds = (streakRemainderMs / 1_000L).toInt()
+                                streakRemainderMs %= 1_000L
+                                runCatching {
+                                    streakRepository.recordPlaybackTick(
+                                        elapsedSeconds = wholeSeconds,
+                                        profileId = streakProfileManager.activeProfile.value.id,
+                                        mediaId = currentMediaId,
+                                        isPlaying = true,
+                                        isTrailer = false,
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        lastStreakTickElapsedMs = 0L
+                    }
+
                     // Sub-bitrate Starvation (<15% bitrate for 5s triggers step-down).
                     // Evaluated ONLY when player is buffering and actively trying to play (playWhenReady == true).
                     val isBufferingStarvationCandidate = player.playbackState == Player.STATE_BUFFERING && player.playWhenReady
@@ -6857,6 +6902,7 @@ class PlayerViewModel(
         if (!hasExitedPlayer.compareAndSet(false, true)) return
         val saveJob = savePlaybackProgress(notifyCloud = false, triggerScrobble = true)
         playbackSyncCoordinator.onPlaybackEndedOrExited(saveJob)
+        flushStreakSafely(triggerSync = true)
         seekDebounceJob?.cancel()
         pendingSeekTargetMs = null
         pendingDeferredSeekMs = null
@@ -7407,6 +7453,21 @@ class PlayerViewModel(
         val firstPart = text.substringBefore("•").substringBefore("·").substringBefore("|").trim()
         val knownAddons = listOf("Torrentio", "Comet", "MediaFusion", "KnightCrawler", "Annatar", "Jackett", "Torbox", "StremThru")
         return knownAddons.firstOrNull { firstPart.contains(it, ignoreCase = true) }
+    }
+
+    private fun flushStreakSafely(triggerSync: Boolean) {
+        lastStreakTickElapsedMs = 0L
+        streakRemainderMs = 0L
+        if (com.kuneplay.app.data.auth.AuthAccessGate.isGuestMode() ||
+            !com.kuneplay.app.data.auth.AuthAccessGate.isAuthenticated()
+        ) {
+            return
+        }
+        persistenceScope.launch {
+            runCatching {
+                streakRepository.flushPendingToDb(triggerSync = triggerSync)
+            }
+        }
     }
 
     override fun onCleared() {
