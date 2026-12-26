@@ -100,6 +100,41 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Prepare temporary .env from GitHub Secrets
+        shell: bash
+        env:
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
+          SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
+          SUBDL_API_KEY: ${{ secrets.SUBDL_API_KEY }}
+        run: |
+          umask 077
+          : > .env
+          chmod 600 .env
+          echo "ENV_FROM_SECRETS=true" >> "$GITHUB_ENV"
+
+          for KEY in \
+            GOOGLE_WEB_CLIENT_ID \
+            SUPABASE_URL \
+            SUPABASE_ANON_KEY \
+            TMDB_API_KEY \
+            TRAKT_CLIENT_ID \
+            SIMKL_CLIENT_ID \
+            SUBDL_API_KEY; do
+            RAW="${!KEY:-}"
+            CLEAN="${RAW//$'\r'/}"
+            CLEAN="${CLEAN//$'\n'/}"
+            if [ -n "$CLEAN" ]; then
+              printf '%s=%s\n' "$KEY" "$CLEAN" >> .env
+              echo "${KEY}: diset ke .env sementara."
+            else
+              echo "${KEY}: kosong, dilewati."
+            fi
+          done
+
       - name: Build debug APK
         run: ./gradlew :app:assembleDebug --no-daemon
 
@@ -111,6 +146,13 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-      - name: Cleanup decoded debug keystore
-        if: always() && env.KEYSTORE_FROM_SECRET == 'true'
-        run: rm -f debug.keystore
+      - name: Cleanup temporary files
+        if: always()
+        shell: bash
+        run: |
+          if [ "${ENV_FROM_SECRETS:-false}" = "true" ]; then
+            rm -f .env
+          fi
+          if [ "${KEYSTORE_FROM_SECRET:-false}" = "true" ]; then
+            rm -f debug.keystore
+          fi
