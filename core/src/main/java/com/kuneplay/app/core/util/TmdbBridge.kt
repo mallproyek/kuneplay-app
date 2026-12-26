@@ -46,8 +46,19 @@ typealias TmdbEnrichedData = TmdbBridge.EnrichedMetadata
 
 object TmdbBridge {
 
-    const val BASE_URL: String = "https://euthopiar-vault.sehgalvansh716.workers.dev/3"
+    private const val OFFICIAL_TMDB_BASE_URL: String = "https://api.themoviedb.org/3"
+    val PROXY_BASE_URL: String = BuildConfig.TMDB_PROXY_BASE_URL.trim().trimEnd('/')
     val DEFAULT_API_KEY: String = BuildConfig.TMDB_API_KEY
+    val BASE_URL: String = when {
+        PROXY_BASE_URL.isNotBlank() -> PROXY_BASE_URL
+        DEFAULT_API_KEY.trim().isNotBlank() -> OFFICIAL_TMDB_BASE_URL
+        else -> ""
+    }
+    val PROXY_HOST: String = runCatching {
+        if (PROXY_BASE_URL.isBlank()) "" else java.net.URI(PROXY_BASE_URL).host.orEmpty()
+    }.getOrDefault("").lowercase(Locale.US)
+
+    fun isBackendConfigured(): Boolean = BASE_URL.isNotBlank()
     const val DEFAULT_USER_AGENT: String =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 
@@ -191,6 +202,10 @@ object TmdbBridge {
     private fun isStaticCatalogActive(): Boolean =
         staticCatalogBaseUrl.isNotBlank() && System.currentTimeMillis() >= staticCatalogBackoffUntilMs
 
+    internal fun getStaticCatalogHost(): String = runCatching {
+        if (staticCatalogBaseUrl.isBlank()) "" else java.net.URI(staticCatalogBaseUrl).host.orEmpty()
+    }.getOrDefault("").lowercase(Locale.US)
+
     internal fun isStaticCatalogBackedOff(): Boolean =
         System.currentTimeMillis() < staticCatalogBackoffUntilMs
 
@@ -223,7 +238,12 @@ object TmdbBridge {
         quotaBackoffUntilMs = untilMs
     }
 
-    private fun isVaultUrl(url: String): Boolean = url.contains("euthopiar-vault", ignoreCase = true)
+    private fun isVaultUrl(url: String): Boolean =
+        PROXY_HOST.isNotBlank() && url.contains(PROXY_HOST, ignoreCase = true)
+
+    private fun isUsableTmdbUrl(url: String): Boolean =
+        (url.startsWith("https://") || url.startsWith("http://")) &&
+            !(isQuotaLimited() && isVaultUrl(url))
 
     private fun isHardQuotaError(url: String, statusCode: Int, body: String): Boolean =
         isVaultUrl(url) && statusCode in listOf(503, 502, 500) &&
@@ -1168,7 +1188,7 @@ object TmdbBridge {
         val cleanImdb = imdbId.trim().substringBefore(':').substringBefore('/')
         if (!cleanImdb.startsWith("tt")) return@withContext null
         imdbIdCache[cleanImdb]?.let { return@withContext it }
-        if (isQuotaLimited() && isVaultUrl(BASE_URL)) return@withContext null
+        if (!isBackendConfigured() || (isQuotaLimited() && isVaultUrl(BASE_URL))) return@withContext null
         try {
             val url = appendApiKey("$BASE_URL/find/$cleanImdb?external_source=imdb_id", apiKey)
             val req = Request.Builder().url(url).header("User-Agent", DEFAULT_USER_AGENT).build()
@@ -1196,7 +1216,7 @@ object TmdbBridge {
             }
         } catch (_: Exception) {}
 
-        if (isQuotaLimited() && isVaultUrl(BASE_URL)) return@withContext null
+        if (!isBackendConfigured() || (isQuotaLimited() && isVaultUrl(BASE_URL))) return@withContext null
 
         // Fallback: Query Cinemeta for title and resolve via TMDB search
         try {
@@ -1271,7 +1291,7 @@ object TmdbBridge {
             try {
                 val endpoint = if (isTv) "tv" else "movie"
                 val url = appendApiKey("$BASE_URL/$endpoint/$clean/external_ids", apiKey)
-                if (isQuotaLimited() && isVaultUrl(url)) return@coalesceInFlight null
+                if (!isUsableTmdbUrl(url)) return@coalesceInFlight null
                 val req = Request.Builder().url(url).header("User-Agent", DEFAULT_USER_AGENT).build()
                 client.newCall(req).execute().use { resp ->
                     val body = resp.body?.string() ?: ""
@@ -1465,7 +1485,7 @@ object TmdbBridge {
         type: MediaType,
         client: OkHttpClient
     ): List<MediaItem> {
-        if (isQuotaLimited() && isVaultUrl(url)) return emptyList()
+        if (!isUsableTmdbUrl(url)) return emptyList()
         return try {
             val request = Request.Builder()
                 .url(url)
@@ -1548,7 +1568,7 @@ object TmdbBridge {
         }
         try {
             val url = appendApiKey("$BASE_URL/trending/all/$timeWindow?language=$language", apiKey)
-            if (isQuotaLimited() && isVaultUrl(url)) return@withContext emptyList()
+            if (!isUsableTmdbUrl(url)) return@withContext emptyList()
             val request = Request.Builder()
                 .url(url)
                 .header("User-Agent", DEFAULT_USER_AGENT)
@@ -2049,7 +2069,7 @@ object TmdbBridge {
     }
 
     private fun queryBestTmdbId(client: OkHttpClient, url: String, hints: MatchHints): String? {
-        if (isQuotaLimited() && isVaultUrl(url)) return null
+        if (!isUsableTmdbUrl(url)) return null
         return try {
             val req = Request.Builder().url(url).header("User-Agent", DEFAULT_USER_AGENT).build()
             client.newCall(req).execute().use { resp ->
@@ -2124,7 +2144,7 @@ object TmdbBridge {
             }
 
             val url = appendApiKey("$BASE_URL/$typeStr/$clean/images?include_image_language=en,null", apiKey)
-            if (isQuotaLimited() && isVaultUrl(url)) {
+            if (!isUsableTmdbUrl(url)) {
                 return@coalesceInFlight null
             }
 
@@ -2253,7 +2273,7 @@ object TmdbBridge {
         coalesceInFlight("details:$endpointPrefix:$numericTmdbId") {
             enrichedCache["$endpointPrefix:$numericTmdbId"]?.let { return@coalesceInFlight it }
             enrichedCache["$altPrefix:$numericTmdbId"]?.let { return@coalesceInFlight it }
-            if (isQuotaLimited() && isVaultUrl(BASE_URL)) return@coalesceInFlight null
+            if (!isBackendConfigured() || (isQuotaLimited() && isVaultUrl(BASE_URL))) return@coalesceInFlight null
 
             var lastFailedUrl: String? = null
             var lastFailedStatus = 0
@@ -2807,7 +2827,7 @@ object TmdbBridge {
             }
         }
         if (uncachedSeasons.isEmpty()) return@withContext result
-        if (isQuotaLimited() && isVaultUrl(BASE_URL)) return@withContext result
+        if (!isBackendConfigured() || (isQuotaLimited() && isVaultUrl(BASE_URL))) return@withContext result
 
         coroutineScope {
             val deferred = uncachedSeasons.map { sNum ->
@@ -2815,7 +2835,7 @@ object TmdbBridge {
                     val seasonEpisodes = coalesceInFlight("season:$tmdbId:$sNum") {
                         seasonCache["$tmdbId:$sNum"]?.let { return@coalesceInFlight it }
                         val url = appendApiKey("$BASE_URL/tv/$tmdbId/season/$sNum", apiKey)
-                        if (isQuotaLimited() && isVaultUrl(url)) return@coalesceInFlight emptyMap()
+                        if (!isUsableTmdbUrl(url)) return@coalesceInFlight emptyMap()
 
                         var lastFailedUrl: String? = null
                         var lastFailedStatus = 0
@@ -2910,7 +2930,7 @@ object TmdbBridge {
         subtitle: String? = null,
         forceItemType: MediaType? = null
     ): CatalogRow? = withContext(Dispatchers.IO) {
-        if (isQuotaLimited() && isVaultUrl(url)) return@withContext null
+        if (!isUsableTmdbUrl(url)) return@withContext null
         val feedForcedStatus = when {
             url.contains("/movie/now_playing") || url.contains("with_release_type=2|3") || title.contains("In Cinemas", ignoreCase = true) -> ReleaseStatus.IN_CINEMAS
             url.contains("/movie/upcoming") || url.contains("primary_release_date.gt=") || title.contains("Upcoming", ignoreCase = true) -> ReleaseStatus.UPCOMING
@@ -3350,7 +3370,7 @@ object TmdbBridge {
                 cachedHomeCatalog[preset.id] = Pair(diskSnapshot.savedAtMs, diskSnapshot.rows)
                 return@coalesceInFlight diskSnapshot.rows
             }
-            if (isQuotaLimited() && isVaultUrl(BASE_URL)) return@coalesceInFlight emptyList()
+            if (!isBackendConfigured() || (isQuotaLimited() && isVaultUrl(BASE_URL))) return@coalesceInFlight emptyList()
 
             val today = java.time.LocalDate.now()
             val todayStr = today.toString()
@@ -3486,7 +3506,7 @@ object TmdbBridge {
                 cachedAnimeCatalog = Pair(animeDiskSnapshot.savedAtMs, animeDiskSnapshot.rows)
                 return@coalesceInFlight animeDiskSnapshot.rows
             }
-            if (isQuotaLimited() && isVaultUrl(BASE_URL)) return@coalesceInFlight emptyList()
+            if (!isBackendConfigured() || (isQuotaLimited() && isVaultUrl(BASE_URL))) return@coalesceInFlight emptyList()
 
             val feeds = buildAnimeCatalogFeeds(apiKey)
             val result = try {
@@ -3609,7 +3629,7 @@ object TmdbBridge {
 
         val encoded = URLEncoder.encode(clean, "UTF-8")
         val url = appendApiKey("$BASE_URL/search/multi?query=$encoded&include_adult=false", apiKey)
-        if (isQuotaLimited() && isVaultUrl(url)) return@withContext emptyList()
+        if (!isUsableTmdbUrl(url)) return@withContext emptyList()
 
         try {
             val req = Request.Builder().url(url).header("User-Agent", DEFAULT_USER_AGENT).build()

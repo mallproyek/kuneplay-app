@@ -213,6 +213,10 @@ fun PremiereSupportDialog(
     onProviderOpened: (() -> Unit)? = null,
     onShowMessage: ((String) -> Unit)? = null,
 ) {
+    if (!com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) {
+        LaunchedEffect(Unit) { onDismiss() }
+        return
+    }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -245,6 +249,10 @@ fun PremiereSupportOverlayContent(
     onProviderOpened: (() -> Unit)? = null,
     onShowMessage: ((String) -> Unit)? = null,
 ) {
+    if (!com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) {
+        LaunchedEffect(Unit) { onDismiss() }
+        return
+    }
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     val haptic = LocalHapticFeedback.current

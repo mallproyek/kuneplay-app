@@ -40,12 +40,13 @@ fun computeCanonicalRepoId(repoUrl: String): String {
     return "repo_" + digest.take(16).joinToString("") { "%02x".format(it) }
 }
 
-const val OFFICIAL_EUTHOPIAR_REPO_URL =
-    "https://raw.githubusercontent.com/TheARCreactorGUY/Plugins/main/manifest.json"
+val OFFICIAL_EUTHOPIAR_REPO_URL: String =
+    com.kuneplay.app.core.BuildConfig.DEFAULT_PLUGIN_REPO_URL.trim()
 
 fun isOfficialEuthopiarRepo(repoUrl: String): Boolean {
-    val norm = repoUrl.trim().lowercase()
-    return norm.contains("thearcreactorguy/plugins")
+    val configured = OFFICIAL_EUTHOPIAR_REPO_URL
+    if (configured.isBlank()) return false
+    return repoUrl.trim().equals(configured, ignoreCase = true)
 }
 
 private val ANIME_OR_CARTOON_SPECIALIST_IDS = setOf(

@@ -62,19 +62,11 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
-                    android:scheme="Euthopiar"
+                    android:scheme="kuneplay"
                     android:host="auth"
                     android:pathPrefix="/simkl" />
                 <data
-                    android:scheme="euthopiar"
-                    android:host="auth"
-                    android:pathPrefix="/simkl" />
-                <data
-                    android:scheme="Euthopiar"
-                    android:host="auth"
-                    android:pathPrefix="/trakt" />
-                <data
-                    android:scheme="euthopiar"
+                    android:scheme="kuneplay"
                     android:host="auth"
                     android:pathPrefix="/trakt" />
                 <data
@@ -84,23 +76,11 @@
                     android:scheme="http"
                     android:host="127.0.0.1" />
                 <data
-                    android:scheme="euthopiar-tv"
+                    android:scheme="kuneplay-tv"
                     android:host="pair" />
                 <data
-                    android:scheme="euthopiar"
+                    android:scheme="kuneplay"
                     android:host="gift" />
-                <data
-                    android:scheme="Euthopiar"
-                    android:host="gift" />
-            </intent-filter>
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:scheme="https"
-                    android:host="euthopiar-gifts.sehgalvansh716.workers.dev"
-                    android:pathPrefix="/gift" />
             </intent-filter>
         </activity>
 

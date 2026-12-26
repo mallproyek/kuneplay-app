@@ -168,6 +168,10 @@ fun GiftBoxScreen(
     onOpenSupportersWall: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    if (!com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) {
+        LaunchedEffect(Unit) { onBack() }
+        return
+    }
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     val coroutineScope = rememberCoroutineScope()

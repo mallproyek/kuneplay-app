@@ -434,11 +434,22 @@ class MainActivity : ComponentActivity() {
                 .handleIncomingPairUri(pairData)
             return
         }
-        val isCustomGiftUri = uri.scheme?.equals("euthopiar", ignoreCase = true) == true &&
-            uri.host.equals("gift", ignoreCase = true)
+        val giftOrDonationHosts = setOf("gift", "donate", "support", "supporters")
+        val normalizedHost = uri.host?.lowercase(java.util.Locale.ROOT).orEmpty()
+        val normalizedPath = uri.path?.lowercase(java.util.Locale.ROOT).orEmpty()
+        val isCustomGiftUri = uri.scheme?.equals("kuneplay", ignoreCase = true) == true &&
+            normalizedHost in giftOrDonationHosts
+        val configuredGiftHost = runCatching {
+            val raw = com.kuneplay.app.core.BuildConfig.GIFT_WORKER_BASE_URL.trim()
+            if (raw.isBlank()) "" else java.net.URI(raw).host.orEmpty()
+        }.getOrDefault("")
+        val isGiftOrDonationPath = giftOrDonationHosts.any { segment ->
+            normalizedPath == "/$segment" || normalizedPath.startsWith("/$segment/")
+        }
         val isWebGiftUri = uri.scheme?.equals("https", ignoreCase = true) == true &&
-            uri.host?.endsWith("workers.dev", ignoreCase = true) == true &&
-            (uri.path == "/gift" || uri.path?.startsWith("/gift/") == true)
+            configuredGiftHost.isNotBlank() &&
+            uri.host.equals(configuredGiftHost, ignoreCase = true) &&
+            isGiftOrDonationPath
         if (isCustomGiftUri || isWebGiftUri) {
             intent.data = null
             if (!com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) {
@@ -463,7 +474,7 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
-        if (uri.scheme?.equals("Euthopiar", ignoreCase = true) == true &&
+        if (uri.scheme?.equals("kuneplay", ignoreCase = true) == true &&
             uri.host.equals("auth", ignoreCase = true) &&
             uri.path?.startsWith("/simkl") == true
         ) {
@@ -500,7 +511,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val isTrakt = (uri.scheme?.equals("euthopiar", ignoreCase = true) == true &&
+        val isTrakt = (uri.scheme?.equals("kuneplay", ignoreCase = true) == true &&
             uri.host.equals("auth", ignoreCase = true) &&
             uri.path?.startsWith("/trakt") == true) ||
             (uri.scheme?.equals("http", ignoreCase = true) == true &&

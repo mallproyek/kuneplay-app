@@ -200,10 +200,16 @@ class PluginManagerViewModel(
             try {
                 val officialUrl = PluginRepositoryService.OFFICIAL_REPO_URL
                 val existingUrls = preferencesRepository.repositoryUrls.first().filter { it.isNotBlank() }
-                if (existingUrls.none { com.kuneplay.app.core.js.isOfficialEuthopiarRepo(it) }) {
+                if (officialUrl.isNotBlank() && existingUrls.none { com.kuneplay.app.core.js.isOfficialEuthopiarRepo(it) }) {
                     preferencesRepository.addRepositoryUrl(officialUrl)
                 }
-                val urls = (listOf(officialUrl) + existingUrls).distinct()
+                val urls = (listOfNotNull(officialUrl.takeIf { it.isNotBlank() }) + existingUrls).distinct()
+                if (urls.isEmpty()) {
+                    withContext(Dispatchers.Main) {
+                        onResult(false, "Belum ada repositori plugin. Tambahkan URL repositori terlebih dahulu.")
+                    }
+                    return@launch
+                }
                 var total = 0
                 for (url in urls) {
                     val count = pluginService.installAllFromRepo(url)
@@ -212,7 +218,7 @@ class PluginManagerViewModel(
                 loadPlugins()
                 _selectedTab.value = Tab.MARKETPLACE
                 withContext(Dispatchers.Main) {
-                    onResult(true, "Synced $total plugins across ${urls.size} repo(s)")
+                    onResult(true, "Berhasil menyinkronkan $total plugin dari ${urls.size} repositori")
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {

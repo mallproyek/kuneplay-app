@@ -1704,7 +1704,7 @@ class PreferencesRepository private constructor(private val context: Context) {
             if (exception is IOException) emit(emptyPreferences()) else throw exception
         }
         .map { preferences ->
-            preferences[PreferencesKeys.AUTO_CHECK_UPDATES] ?: true
+            preferences[PreferencesKeys.AUTO_CHECK_UPDATES] ?: false
         }
         .distinctUntilChanged()
 

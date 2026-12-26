@@ -1867,12 +1867,14 @@ fun AppNavHost(
                 }
             }
 
-            pendingEquipPromptGrant?.let { grantToEquip ->
-                com.kuneplay.app.ui.gifts.PostUnboxEquipDialog(
-                    grant = grantToEquip,
-                    onDismiss = { giftManager.dismissEquipPrompt() },
-                    onEquippedFeedback = { msg -> snackbarController.show(msg) }
-                )
+            if (com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) {
+                pendingEquipPromptGrant?.let { grantToEquip ->
+                    com.kuneplay.app.ui.gifts.PostUnboxEquipDialog(
+                        grant = grantToEquip,
+                        onDismiss = { giftManager.dismissEquipPrompt() },
+                        onEquippedFeedback = { msg -> snackbarController.show(msg) }
+                    )
+                }
             }
 
             if (showGlobalTvRemoteSheet) {

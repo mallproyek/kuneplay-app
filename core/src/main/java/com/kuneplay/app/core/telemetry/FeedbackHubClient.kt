@@ -1,5 +1,6 @@
 package com.kuneplay.app.core.telemetry
 
+import com.kuneplay.app.core.BuildConfig
 import com.kuneplay.app.core.gifts.SupporterConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -118,18 +119,23 @@ data class EcosystemLinks(
     val website: String = DEFAULT_WEBSITE_URL,
 ) {
     companion object {
-        const val DEFAULT_DISCORD_URL = "https://discord.gg/dMVVvQ9BbJ"
-        const val DEFAULT_TELEGRAM_URL = "https://t.me/Euthopiar"
-        const val DEFAULT_GITHUB_ISSUES_URL = "https://github.com/TheARCreactorGUY/Euthopiar/issues/new/choose"
-        const val DEFAULT_WEBSITE_URL = "https://thearcreactorguy.github.io/Euthopiar"
+        const val DEFAULT_DISCORD_URL = ""
+        const val DEFAULT_TELEGRAM_URL = ""
+        const val DEFAULT_GITHUB_ISSUES_URL = ""
+        const val DEFAULT_WEBSITE_URL = ""
     }
 }
 
 /**
- * HTTP client for Euthopiar's Cloudflare Worker telemetry, feedback, 2-way tickets, and ecosystem config.
+ * HTTP client for optional Kuneplay telemetry, feedback, 2-way tickets, and ecosystem config.
+ * Disabled by default until a self-hosted endpoint is supplied via BuildConfig.
  */
 object FeedbackHubClient {
-    const val WORKER_BASE_URL = "https://euthopiar-gifts.sehgalvansh716.workers.dev"
+    const val ENABLED: Boolean = false
+    val WORKER_BASE_URL: String = BuildConfig.FEEDBACK_WORKER_BASE_URL
+        .ifBlank { BuildConfig.GIFT_WORKER_BASE_URL }
+        .trim()
+        .trimEnd('/')
     private const val LINKS_CACHE_TTL_MS = 30L * 60L * 1000L
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
@@ -152,13 +158,13 @@ object FeedbackHubClient {
     private var cachedLinksAtMs: Long = 0L
 
     suspend fun uploadCrash(report: PendingCrashReport): Boolean {
-        if (!SupporterConfig.DONATIONS_ENABLED) return false
+        if (!ENABLED || !SupporterConfig.DONATIONS_ENABLED || WORKER_BASE_URL.isBlank()) return false
         return withContext(Dispatchers.IO) {
         runCatching {
             val payload = json.encodeToString(report)
             val request = Request.Builder()
                 .url("$WORKER_BASE_URL/telemetry/crash")
-                .header("User-Agent", "Euthopiar-Android/${report.appVersion.ifBlank { "1.0" }}")
+                .header("User-Agent", "Kuneplay-Android/${report.appVersion.ifBlank { "1.0" }}")
                 .post(payload.toRequestBody(JSON_MEDIA))
                 .build()
             client.newCall(request).execute().use { resp ->
@@ -172,7 +178,7 @@ object FeedbackHubClient {
         requestPayload: FeedbackSubmitRequest,
         accessToken: String? = null,
     ): Result<FeedbackSubmitResponse> {
-        if (!SupporterConfig.DONATIONS_ENABLED) {
+        if (!ENABLED || !SupporterConfig.DONATIONS_ENABLED || WORKER_BASE_URL.isBlank()) {
             return Result.failure(IllegalStateException("FEEDBACK_DISABLED"))
         }
         return withContext(Dispatchers.IO) {
@@ -180,7 +186,7 @@ object FeedbackHubClient {
             val bodyStr = json.encodeToString(requestPayload)
             val builder = Request.Builder()
                 .url("$WORKER_BASE_URL/feedback/submit")
-                .header("User-Agent", "Euthopiar-Android/${requestPayload.appVersion.ifBlank { "1.0" }}")
+                .header("User-Agent", "Kuneplay-Android/${requestPayload.appVersion.ifBlank { "1.0" }}")
                 .post(bodyStr.toRequestBody(JSON_MEDIA))
             if (!accessToken.isNullOrBlank()) {
                 builder.header("Authorization", "Bearer $accessToken")
@@ -199,14 +205,14 @@ object FeedbackHubClient {
     }
 
     suspend fun fetchMyTickets(accessToken: String): Result<List<UserSupportTicket>> {
-        if (!SupporterConfig.DONATIONS_ENABLED) {
+        if (!ENABLED || !SupporterConfig.DONATIONS_ENABLED || WORKER_BASE_URL.isBlank()) {
             return Result.success(emptyList())
         }
         return withContext(Dispatchers.IO) {
         runCatching {
             val req = Request.Builder()
                 .url("$WORKER_BASE_URL/feedback/my-tickets")
-                .header("User-Agent", "Euthopiar-Android")
+                .header("User-Agent", "Kuneplay-Android")
                 .header("Authorization", "Bearer $accessToken")
                 .get()
                 .build()
@@ -227,7 +233,7 @@ object FeedbackHubClient {
         message: String,
         accessToken: String,
     ): Result<TicketReplyItem> {
-        if (!SupporterConfig.DONATIONS_ENABLED) {
+        if (!ENABLED || !SupporterConfig.DONATIONS_ENABLED || WORKER_BASE_URL.isBlank()) {
             return Result.failure(IllegalStateException("FEEDBACK_DISABLED"))
         }
         return withContext(Dispatchers.IO) {
@@ -235,7 +241,7 @@ object FeedbackHubClient {
             val payload = json.encodeToString(TicketReplyRequest(message = message.trim()))
             val req = Request.Builder()
                 .url("$WORKER_BASE_URL/feedback/my-tickets/$ticketId/reply")
-                .header("User-Agent", "Euthopiar-Android")
+                .header("User-Agent", "Kuneplay-Android")
                 .header("Authorization", "Bearer $accessToken")
                 .post(payload.toRequestBody(JSON_MEDIA))
                 .build()
@@ -252,7 +258,7 @@ object FeedbackHubClient {
     }
 
     suspend fun fetchEcosystemLinks(forceRefresh: Boolean = false): EcosystemLinks {
-        if (!SupporterConfig.DONATIONS_ENABLED) {
+        if (!ENABLED || !SupporterConfig.DONATIONS_ENABLED || WORKER_BASE_URL.isBlank()) {
             return EcosystemLinks()
         }
         val now = System.currentTimeMillis()
@@ -264,7 +270,7 @@ object FeedbackHubClient {
             runCatching {
                 val req = Request.Builder()
                     .url("$WORKER_BASE_URL/ecosystem/config")
-                    .header("User-Agent", "Euthopiar-Android")
+                    .header("User-Agent", "Kuneplay-Android")
                     .get()
                     .build()
                 client.newCall(req).execute().use { resp ->

@@ -69,6 +69,7 @@ fun HomeGiftBanner(
     modifier: Modifier = Modifier,
     hazeState: HazeState? = null,
 ) {
+    if (!com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) return
     val context = LocalContext.current
     val giftManager = remember(context) { GiftManager.getInstance(context) }
     val unopenedCount by giftManager.unopenedGiftsCount.collectAsState()

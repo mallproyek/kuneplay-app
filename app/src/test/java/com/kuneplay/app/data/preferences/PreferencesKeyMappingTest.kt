@@ -284,6 +284,12 @@ class PreferencesKeyMappingTest {
             assertEquals(com.kuneplay.app.ui.settings.models.SettingsCategory.About, supportEntry!!.category)
             assertEquals(com.kuneplay.app.ui.settings.models.SettingsPage.About, supportEntry.page)
         }
+        if (!AppLocaleManager.LANGUAGE_PICKER_ENABLED) {
+            assertNull(
+                "app_language must be hidden when LANGUAGE_PICKER_ENABLED is false",
+                entries.firstOrNull { it.id == "app_language" }
+            )
+        }
     }
 
     @Test

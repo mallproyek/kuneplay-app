@@ -56,6 +56,7 @@ object AppLocaleManager {
     const val PREFS_NAME = "kuneplay_settings"
     const val KEY_APP_LANGUAGE_TAG = "app_language_tag"
     const val DEFAULT_LANGUAGE_TAG = "id"
+    const val LANGUAGE_PICKER_ENABLED = false
     val selectableLanguages: List<AppLanguage> = listOf(AppLanguage.INDONESIAN)
 
     fun readSavedTagSync(context: Context): String {

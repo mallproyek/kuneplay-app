@@ -466,8 +466,11 @@ fun getAllSettingsSearchEntries(): List<SettingsSearchEntry> = listOf(
         icon = Icons.Outlined.Shield
     )
 ).filter { entry ->
-    com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED ||
+    val donationAllowed = com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED ||
         entry.id !in DONATION_AND_LEGACY_ENTRY_IDS
+    val languageAllowed = com.kuneplay.app.data.preferences.AppLocaleManager.LANGUAGE_PICKER_ENABLED ||
+        entry.id != "app_language"
+    donationAllowed && languageAllowed
 }
 
 @Composable

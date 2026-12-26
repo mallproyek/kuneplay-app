@@ -1,5 +1,6 @@
 package com.kuneplay.app.core.gifts
 
+import com.kuneplay.app.core.BuildConfig
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.net.URLEncoder
@@ -73,7 +74,12 @@ object SupporterConfig {
     const val KOFI_SHORT_URL = "https://ko-fi.com/X6W22CJH5X"
     const val GITHUB_SPONSORS_URL = "https://github.com/sponsors/TheARCreactorGUY"
     const val RAZORPAY_SUPPORT_URL = ""
-    const val SUPPORT_CONFIG_ENDPOINT = "https://euthopiar-gifts.sehgalvansh716.workers.dev/support/config"
+    val GIFT_WORKER_BASE_URL: String = BuildConfig.GIFT_WORKER_BASE_URL.trim().trimEnd('/')
+    val SUPPORT_CONFIG_ENDPOINT: String = if (GIFT_WORKER_BASE_URL.isNotBlank()) {
+        "$GIFT_WORKER_BASE_URL/support/config"
+    } else {
+        ""
+    }
     const val COOLDOWN_MS = 6L * 60L * 60L * 1000L
 
     const val TIER_LEGEND_PRICE_TAG = "\$25+"

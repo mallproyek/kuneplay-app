@@ -7,15 +7,20 @@ object CosmeticSanitizer {
     private val KEY_REGEX = Regex("^[a-z0-9][a-z0-9._:-]{1,62}[a-z0-9]$")
     private val IPV4_LITERAL_REGEX = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
 
-    private val ALLOWED_REMOTE_HOSTS = setOf(
-        "raw.githubusercontent.com",
-        "euthopiar.github.io",
-        "thearcreactorguy.github.io",
-    )
+    private val ALLOWED_REMOTE_HOSTS: Set<String> = buildSet {
+        add("raw.githubusercontent.com")
+        listOf(
+            com.kuneplay.app.core.BuildConfig.STATIC_CATALOG_BASE_URL,
+            com.kuneplay.app.core.BuildConfig.GIFT_WORKER_BASE_URL,
+        ).forEach { raw ->
+            val h = runCatching { if (raw.isBlank()) "" else URI(raw.trim()).host.orEmpty() }
+                .getOrDefault("").lowercase().trimEnd('.')
+            if (h.isNotEmpty()) add(h)
+        }
+    }
 
     private val ALLOWED_REMOTE_HOST_SUFFIXES = listOf(
         ".supabase.co",
-        ".workers.dev",
     )
 
     fun sanitizeHexColor(raw: String?, fallback: String = "#46D2FF"): String {

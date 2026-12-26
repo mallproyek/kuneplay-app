@@ -7,15 +7,23 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
+import com.kuneplay.app.core.BuildConfig
+import java.net.URI
+
 /**
- * Debug-only telemetry tracker for requests hitting Cloudflare workers
- * (`euthopiar-vault` TMDB proxy and `euthopiar-gifts`). Zero overhead in release builds
- * because callers only install [interceptor] when `enabled == true`.
+ * Debug-only telemetry tracker for requests hitting configured proxy/gifts workers.
+ * Zero overhead in release builds because callers only install [interceptor] when `enabled == true`.
  */
 object VaultCallTelemetry {
-    const val TAG = "EUTH_CF_SPIKE"
-    private const val VAULT_HOST = "euthopiar-vault.sehgalvansh716.workers.dev"
-    private const val GIFTS_HOST = "euthopiar-gifts.sehgalvansh716.workers.dev"
+    const val TAG = "KUNE_CF_SPIKE"
+    private val VAULT_HOST: String = runCatching {
+        val raw = BuildConfig.TMDB_PROXY_BASE_URL.trim()
+        if (raw.isBlank()) "" else URI(raw).host.orEmpty()
+    }.getOrDefault("").lowercase(Locale.US)
+    private val GIFTS_HOST: String = runCatching {
+        val raw = BuildConfig.GIFT_WORKER_BASE_URL.trim()
+        if (raw.isBlank()) "" else URI(raw).host.orEmpty()
+    }.getOrDefault("").lowercase(Locale.US)
     private const val DUP_WINDOW_MS = 60_000L
 
     @Volatile
@@ -71,7 +79,7 @@ object VaultCallTelemetry {
     fun dumpSummary(label: String = "manual") {
         if (!enabled) return
         Log.i(TAG, "================ CF SPIKE SUMMARY ($label) ================")
-        Log.i(TAG, "TOTAL euthopiar-vault=${totalVaultCalls.get()} | euthopiar-gifts=${totalGiftsCalls.get()}")
+        Log.i(TAG, "TOTAL proxy-vault=${totalVaultCalls.get()} | gifts-worker=${totalGiftsCalls.get()}")
         Log.i(TAG, "CACHE: " + cacheStatusCounts.entries.sortedByDescending { it.value.get() }.joinToString(", ") { "${it.key}=${it.value.get()}" })
         Log.i(TAG, "--- TOP ENDPOINTS ---")
         endpointCounts.entries.sortedByDescending { it.value.get() }.take(20).forEach { (k, v) ->
@@ -113,8 +121,8 @@ object VaultCallTelemetry {
         if (!enabled) return@Interceptor chain.proceed(req)
 
         val host = req.url.host.lowercase(Locale.US)
-        val isVault = host == VAULT_HOST
-        val isGifts = host == GIFTS_HOST
+        val isVault = VAULT_HOST.isNotBlank() && host == VAULT_HOST
+        val isGifts = GIFTS_HOST.isNotBlank() && host == GIFTS_HOST
         if (!isVault && !isGifts) return@Interceptor chain.proceed(req)
 
         val t0 = System.currentTimeMillis()

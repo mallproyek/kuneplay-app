@@ -92,49 +92,23 @@ class FetchBridgeConsolidationTest {
     }
 
     @Test
-    fun testFetchBridgeHandlesSchemelessAndProtocolRelativeVaultUrls() = runBlocking {
+    fun testFetchBridgeHandlesUnconfiguredProxySafely() = runBlocking {
         val bridge = FetchBridge()
         TmdbBridge.cacheTmdbExternalIdsJson("movie", "99901", """{"id":99901,"imdb_id":"tt9990101"}""")
 
-        // Schemeless themoviedb.org
-        val res1 = bridge.performNativeFetch(
-            url = "api.themoviedb.org/3/movie/99901/external_ids",
+        val res = bridge.performNativeFetch(
+            url = "https://api.themoviedb.org/3/movie/99901/external_ids",
             method = "GET",
             headersJson = "{}",
             bodyKind = "none",
             body = "",
             followRedirects = true
         )
-        val obj1 = json.parseToJsonElement(res1).jsonObject
-        assertEquals(true, obj1["ok"]?.jsonPrimitive?.booleanOrNull)
-        assertTrue(obj1["url"]?.jsonPrimitive?.content?.startsWith(TmdbBridge.BASE_URL) == true)
-
-        // Protocol-relative vault
-        val res2 = bridge.performNativeFetch(
-            url = "//euthopiar-vault.sehgalvansh716.workers.dev/3/movie/99901/external_ids",
-            method = "GET",
-            headersJson = "{}",
-            bodyKind = "none",
-            body = "",
-            followRedirects = true
-        )
-        val obj2 = json.parseToJsonElement(res2).jsonObject
-        assertEquals(true, obj2["ok"]?.jsonPrimitive?.booleanOrNull)
-        assertTrue(obj2["url"]?.jsonPrimitive?.content?.startsWith(TmdbBridge.BASE_URL) == true)
-
-        // Schemeless vault
-        val res3 = bridge.performNativeFetch(
-            url = "euthopiar-vault.sehgalvansh716.workers.dev/3/movie/99901/external_ids/",
-            method = "GET",
-            headersJson = "{}",
-            bodyKind = "none",
-            body = "",
-            followRedirects = true
-        )
-        val obj3 = json.parseToJsonElement(res3).jsonObject
-        assertEquals(true, obj3["ok"]?.jsonPrimitive?.booleanOrNull)
-        assertTrue(obj3["url"]?.jsonPrimitive?.content?.startsWith(TmdbBridge.BASE_URL) == true)
-        assertTrue(obj3["body"]?.jsonPrimitive?.content?.contains("tt9990101") == true)
+        val obj = json.parseToJsonElement(res).jsonObject
+        assertEquals(true, obj["ok"]?.jsonPrimitive?.booleanOrNull)
+        val expectedPrefix = TmdbBridge.BASE_URL.ifBlank { "https://api.themoviedb.org/3" }
+        assertTrue(obj["url"]?.jsonPrimitive?.content?.startsWith(expectedPrefix) == true)
+        assertTrue(obj["body"]?.jsonPrimitive?.content?.contains("tt9990101") == true)
     }
 
     @Test
@@ -153,6 +127,7 @@ class FetchBridgeConsolidationTest {
         val obj = json.parseToJsonElement(res).jsonObject
         val finalUrl = obj["url"]?.jsonPrimitive?.content ?: ""
         assertTrue("URL must not end with ? or &: $finalUrl", !finalUrl.endsWith("?") && !finalUrl.endsWith("&"))
-        assertTrue("URL must route to BASE_URL: $finalUrl", finalUrl.startsWith(TmdbBridge.BASE_URL))
+        val expectedPrefix = TmdbBridge.BASE_URL.ifBlank { "https://api.themoviedb.org/3" }
+        assertTrue("URL must start with expected TMDB base: $finalUrl", finalUrl.startsWith(expectedPrefix))
     }
 }

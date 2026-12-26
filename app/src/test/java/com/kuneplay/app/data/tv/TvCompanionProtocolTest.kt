@@ -255,7 +255,7 @@ class TvCompanionProtocolTest {
 
     @Test
     fun parseQrPairUri_validUriWithOptionalName_succeeds() {
-        val uri = "euthopiar-tv://pair?host=192.168.1.42&port=47831&pin=123456&name=Living%20Room%20TV"
+        val uri = "kuneplay-tv://pair?host=192.168.1.42&port=47831&pin=123456&name=Living%20Room%20TV"
         val parsed = TvPairUriParser.parse(uri)
         assertEquals(
             TvPairUriData(
@@ -270,14 +270,14 @@ class TvCompanionProtocolTest {
 
     @Test
     fun parseQrPairUri_defaultsPortWhenOmitted_andRejectsMalformedInputs() {
-        val minimal = TvPairUriParser.parse("euthopiar-tv://pair?host=10.0.0.15&pin=654321")
+        val minimal = TvPairUriParser.parse("kuneplay-tv://pair?host=10.0.0.15&pin=654321")
         assertEquals(TvPairUriData(host = "10.0.0.15", port = 47831, pin = "654321", tvName = null), minimal)
 
         assertNull(TvPairUriParser.parse(null))
         assertNull(TvPairUriParser.parse("https://example.com/pair?host=10.0.0.15&pin=654321"))
-        assertNull(TvPairUriParser.parse("euthopiar-tv://other?host=10.0.0.15&pin=654321"))
-        assertNull(TvPairUriParser.parse("euthopiar-tv://pair?host=10.0.0.15&pin=12345"))
-        assertNull(TvPairUriParser.parse("euthopiar-tv://pair?pin=123456"))
+        assertNull(TvPairUriParser.parse("kuneplay-tv://other?host=10.0.0.15&pin=654321"))
+        assertNull(TvPairUriParser.parse("kuneplay-tv://pair?host=10.0.0.15&pin=12345"))
+        assertNull(TvPairUriParser.parse("kuneplay-tv://pair?pin=123456"))
     }
 
     @Test

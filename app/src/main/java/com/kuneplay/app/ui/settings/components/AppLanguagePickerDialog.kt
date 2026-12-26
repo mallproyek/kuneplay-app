@@ -67,6 +67,10 @@ fun AppLanguagePickerDialog(
     onDismiss: () -> Unit,
     hazeState: HazeState? = null,
 ) {
+    if (!AppLocaleManager.LANGUAGE_PICKER_ENABLED) {
+        androidx.compose.runtime.LaunchedEffect(Unit) { onDismiss() }
+        return
+    }
     val activeLanguage = AppLanguage.INDONESIAN
     val languages = AppLocaleManager.selectableLanguages
     val reduceMotion = LocalReduceMotion.current

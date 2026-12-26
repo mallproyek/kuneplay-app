@@ -54,16 +54,18 @@ class FetchBridge : HostModule {
         body: String,
         followRedirects: Boolean
     ): String {
+        val proxyHost = com.kuneplay.app.core.util.TmdbBridge.PROXY_HOST
+        val configuredBase = com.kuneplay.app.core.util.TmdbBridge.BASE_URL
         val isTmdb = url.contains("api.themoviedb.org/3", ignoreCase = true) ||
-                url.contains("euthopiar-vault.sehgalvansh716.workers.dev/3", ignoreCase = true) ||
+                (proxyHost.isNotBlank() && url.contains("$proxyHost/3", ignoreCase = true)) ||
                 url.contains("api.themoviedb.org", ignoreCase = true)
 
         val routedUrl = when {
-            url.contains("api.themoviedb.org/3", ignoreCase = true) -> {
-                url.replace(Regex("""^(?:https?:)?(?://)?api\.themoviedb\.org/3""", RegexOption.IGNORE_CASE), com.kuneplay.app.core.util.TmdbBridge.BASE_URL)
+            configuredBase.isNotBlank() && url.contains("api.themoviedb.org/3", ignoreCase = true) -> {
+                url.replace(Regex("""^(?:https?:)?(?://)?api\.themoviedb\.org/3""", RegexOption.IGNORE_CASE), configuredBase)
             }
-            url.contains("euthopiar-vault.sehgalvansh716.workers.dev/3", ignoreCase = true) -> {
-                url.replace(Regex("""^(?:https?:)?(?://)?euthopiar-vault\.sehgalvansh716\.workers\.dev/3""", RegexOption.IGNORE_CASE), com.kuneplay.app.core.util.TmdbBridge.BASE_URL)
+            configuredBase.isNotBlank() && proxyHost.isNotBlank() && url.contains("$proxyHost/3", ignoreCase = true) -> {
+                url.replace(Regex("""^(?:https?:)?(?://)?${Regex.escape(proxyHost)}/3""", RegexOption.IGNORE_CASE), configuredBase)
             }
             else -> url
         }
@@ -98,12 +100,17 @@ class FetchBridge : HostModule {
             routedUrl
         }
 
+        val tmdbHostPattern = if (proxyHost.isNotBlank()) {
+            """(?:api\.themoviedb\.org|${Regex.escape(proxyHost)})"""
+        } else {
+            """api\.themoviedb\.org"""
+        }
         val tmdbMatch = if (method.equals("GET", ignoreCase = true)) {
-            Regex("""^https?://(?:api\.themoviedb\.org|euthopiar-vault\.sehgalvansh716\.workers\.dev)/3/(movie|tv)/(\d+)(?:/(external_ids))?/?(?:\?.*)?$""", RegexOption.IGNORE_CASE).find(effectiveUrl)
+            Regex("""^https?://$tmdbHostPattern/3/(movie|tv)/(\d+)(?:/(external_ids))?/?(?:\?.*)?$""", RegexOption.IGNORE_CASE).find(effectiveUrl)
         } else null
 
         val tmdbFindMatch = if (method.equals("GET", ignoreCase = true)) {
-            Regex("""^https?://(?:api\.themoviedb\.org|euthopiar-vault\.sehgalvansh716\.workers\.dev)/3/find/([^/?]+)/?(?:\?.*)?$""", RegexOption.IGNORE_CASE).find(effectiveUrl)
+            Regex("""^https?://$tmdbHostPattern/3/find/([^/?]+)/?(?:\?.*)?$""", RegexOption.IGNORE_CASE).find(effectiveUrl)
         } else null
 
         val isExternalIds = tmdbMatch?.groupValues?.getOrNull(3).equals("external_ids", ignoreCase = true)

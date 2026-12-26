@@ -34,6 +34,10 @@ object SupportProviderCatalogClient {
         if (!SupporterConfig.DONATIONS_ENABLED) {
             return emptyList()
         }
+        val endpoint = SupporterConfig.SUPPORT_CONFIG_ENDPOINT
+        if (endpoint.isBlank()) {
+            return SupporterConfig.activeDefaultProviders()
+        }
         val now = System.currentTimeMillis()
         val existing = cachedProviders
         if (!forceRefresh && existing != null && (now - cachedAtMs) in 0 until CACHE_TTL_MS) {
@@ -43,7 +47,7 @@ object SupportProviderCatalogClient {
         return withContext(Dispatchers.IO) {
             runCatching {
                 val request = Request.Builder()
-                    .url(SupporterConfig.SUPPORT_CONFIG_ENDPOINT)
+                    .url(endpoint)
                     .get()
                     .build()
                 client.newCall(request).execute().use { response ->

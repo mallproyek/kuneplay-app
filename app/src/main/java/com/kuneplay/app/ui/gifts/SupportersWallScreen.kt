@@ -155,6 +155,10 @@ fun SupportersWallScreen(
     onOpenGiftBox: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    if (!com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) {
+        LaunchedEffect(Unit) { onBack() }
+        return
+    }
     val context = LocalContext.current
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current

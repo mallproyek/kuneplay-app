@@ -47,8 +47,15 @@ android {
     buildConfigField("String", "SUPABASE_ANON_KEY", "\"${envValue("SUPABASE_ANON_KEY")}\"")
     buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${envValue("GOOGLE_WEB_CLIENT_ID")}\"")
     buildConfigField("String", "GIFT_RECEIPT_PUBLIC_KEY", "\"${envValue("GIFT_RECEIPT_PUBLIC_KEY")}\"")
-    buildConfigField("String", "GIFT_WORKER_BASE_URL", "\"${envValue("GIFT_WORKER_BASE_URL", "https://euthopiar-gifts.sehgalvansh716.workers.dev")}\"")
-    buildConfigField("String", "STATIC_CATALOG_BASE_URL", "\"${envValue("STATIC_CATALOG_BASE_URL", "https://thearcreactorguy.github.io/Euthopiar-Catalogs")}\"")
+    buildConfigField("String", "GIFT_WORKER_BASE_URL", "\"${envValue("GIFT_WORKER_BASE_URL", "")}\"")
+    buildConfigField("String", "FEEDBACK_WORKER_BASE_URL", "\"${envValue("FEEDBACK_WORKER_BASE_URL", "")}\"")
+    buildConfigField("String", "TMDB_PROXY_BASE_URL", "\"${envValue("TMDB_PROXY_BASE_URL", "")}\"")
+    buildConfigField("String", "STATIC_CATALOG_BASE_URL", "\"${envValue("STATIC_CATALOG_BASE_URL", "")}\"")
+    buildConfigField("String", "TRAKT_REDIRECT_URI", "\"${envValue("TRAKT_REDIRECT_URI", "")}\"")
+    buildConfigField("String", "DEFAULT_PLUGIN_REPO_URL", "\"${envValue("DEFAULT_PLUGIN_REPO_URL", "")}\"")
+    buildConfigField("String", "APP_UPDATE_OWNER", "\"${envValue("APP_UPDATE_OWNER", "")}\"")
+    buildConfigField("String", "APP_UPDATE_REPO", "\"${envValue("APP_UPDATE_REPO", "")}\"")
+    buildConfigField("boolean", "APP_UPDATE_AUTO_CHECK_ENABLED", (envValue("APP_UPDATE_AUTO_CHECK_ENABLED", "false").trim().lowercase() == "true").toString())
     buildConfigField("boolean", "IS_SIDELOAD_BUILD", (envValue("IS_SIDELOAD_BUILD", "true").trim().lowercase() == "true").toString())
   }
 

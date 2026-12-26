@@ -258,6 +258,9 @@ fun TraktConnectDialog(
         authError = traktAuthError,
         onLaunchBrowser = {
             val authUrl = TraktClient.getInstance().getAuthorizationUrl()
+            if (authUrl.isBlank()) {
+                return@OAuthTrackerConnectDialog
+            }
             val verifier = TraktClient.getInstance().pendingCodeVerifier
             if (!verifier.isNullOrBlank()) {
                 context.getSharedPreferences("trakt_auth_prefs", Context.MODE_PRIVATE)
@@ -268,7 +271,7 @@ fun TraktConnectDialog(
                     PreferencesRepository.getInstance(context).setTraktCodeVerifier(verifier)
                 }
             }
-            uriHandler.openUri(authUrl)
+            runCatching { uriHandler.openUri(authUrl) }
         },
         onDismiss = onDismiss,
         onConnect = onConnect,
@@ -308,6 +311,9 @@ fun SimklConnectDialog(
         authError = simklAuthError,
         onLaunchBrowser = {
             val authUrl = SimklClient.getInstance().getAuthorizationUrl()
+            if (authUrl.isBlank()) {
+                return@OAuthTrackerConnectDialog
+            }
             val verifier = SimklClient.getInstance().pendingCodeVerifier
             if (!verifier.isNullOrBlank()) {
                 context.getSharedPreferences("simkl_auth_prefs", Context.MODE_PRIVATE)
@@ -318,7 +324,7 @@ fun SimklConnectDialog(
                     PreferencesRepository.getInstance(context).setSimklCodeVerifier(verifier)
                 }
             }
-            uriHandler.openUri(authUrl)
+            runCatching { uriHandler.openUri(authUrl) }
         },
         onDismiss = onDismiss,
         onConnect = onConnect,

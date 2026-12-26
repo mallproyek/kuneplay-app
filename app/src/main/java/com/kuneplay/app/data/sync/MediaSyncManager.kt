@@ -280,7 +280,7 @@ class MediaSyncManager private constructor(
             }
         }
 
-        if (TmdbBridge.isQuotaLimited()) return@withContext null
+        if (!TmdbBridge.isBackendConfigured() || TmdbBridge.isQuotaLimited()) return@withContext null
 
         val primaryEndpoint = if (isTv) "tv" else "movie"
         val altEndpoint = if (isTv) "movie" else "tv"

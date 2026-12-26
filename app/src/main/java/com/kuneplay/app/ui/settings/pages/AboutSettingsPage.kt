@@ -202,7 +202,7 @@ fun AboutSettingsPage(
         }
 
         // Section 1: Community & Source
-        OpenSettingsSectionHeader(title = "Community & Source")
+        OpenSettingsSectionHeader(title = "Aplikasi & Lisensi")
 
         if (DonationConfig.DONATIONS_ENABLED) {
             OpenSettingsRow(
@@ -253,8 +253,8 @@ fun AboutSettingsPage(
         }
 
         OpenSettingsRow(
-            title = "Application Updates",
-            subtitle = "Check for newer releases and view changelog",
+            title = "Pembaruan Aplikasi",
+            subtitle = "Periksa versi terbaru dan lihat catatan perubahan",
             onClick = { onNavigateToUpdates?.invoke() },
             trailingContent = {
                 Icon(
@@ -283,7 +283,7 @@ fun AboutSettingsPage(
         }
 
         OpenSettingsRow(
-            title = "Open-Source Licenses",
+            title = "Lisensi Sumber Terbuka",
             subtitle = "ExoPlayer, Jetpack Compose, Coil, Haze, Material3",
             onClick = { showLicensesDialog = true },
             trailingContent = {
@@ -297,8 +297,8 @@ fun AboutSettingsPage(
         )
 
         OpenSettingsRow(
-            title = "Privacy Architecture",
-            subtitle = "Zero-telemetry, on-device encrypted keys, no central logs",
+            title = "Arsitektur Privasi",
+            subtitle = "Tanpa pelacakan, kunci terenkripsi lokal, tanpa log terpusat",
             onClick = { showPrivacyDialog = true },
             trailingContent = {
                 Icon(
@@ -311,11 +311,11 @@ fun AboutSettingsPage(
         )
 
         // Section 2: Engine & Build Stack
-        OpenSettingsSectionHeader(title = "Engine & Build Stack")
+        OpenSettingsSectionHeader(title = "Mesin & Teknologi")
 
         OpenSettingsRow(
-            title = "Media Engine",
-            subtitle = "Media3 ExoPlayer v1.5 with hardware GPU surface tunneling",
+            title = "Mesin Media",
+            subtitle = "Media3 ExoPlayer v1.5 dengan akselerasi GPU perangkat keras",
             trailingContent = {
                 SettingsMetadataChip(
                     text = "Media3",
@@ -325,8 +325,8 @@ fun AboutSettingsPage(
         )
 
         OpenSettingsRow(
-            title = "UI Toolkit",
-            subtitle = "100% Kotlin Jetpack Compose Material3 with fluid springs",
+            title = "Antarmuka",
+            subtitle = "100% Kotlin Jetpack Compose Material3 dengan animasi halus",
             trailingContent = {
                 SettingsMetadataChip(
                     text = "Compose",
@@ -336,11 +336,11 @@ fun AboutSettingsPage(
         )
 
         OpenSettingsRow(
-            title = "Target Platform",
-            subtitle = "Universal responsive support for Phone, Tablet, Foldable & Android TV",
+            title = "Platform",
+            subtitle = "Responsif untuk ponsel, tablet, perangkat lipat, dan Android TV",
             trailingContent = {
                 SettingsMetadataChip(
-                    text = "Multi-device",
+                    text = "Multi-perangkat",
                     hazeState = hazeState
                 )
             }
@@ -350,9 +350,9 @@ fun AboutSettingsPage(
         if (showLicensesDialog) {
             AboutGlassInfoDialog(
                 icon = Icons.Outlined.Description,
-                title = "Open-Source Licenses",
-                subtitle = "Third-Party Libraries & Notices",
-                intro = "Built with open-source software under Apache 2.0 and MIT licenses:",
+                title = "Lisensi Sumber Terbuka",
+                subtitle = "Pustaka Pihak Ketiga & Pemberitahuan",
+                intro = "Dibangun menggunakan perangkat lunak sumber terbuka berlisensi Apache 2.0 dan MIT:",
                 items = listOf(
                     "Jetpack Compose & Material 3" to "Google LLC — Apache License 2.0",
                     "Media3 ExoPlayer v1.5" to "Google LLC — Apache License 2.0",
@@ -369,7 +369,7 @@ fun AboutSettingsPage(
                         } catch (_: Exception) {}
                     }
                 } else null,
-                primaryActionText = "Close",
+                primaryActionText = "Tutup",
                 onDismiss = { showLicensesDialog = false },
                 reduceMotion = reduceMotion
             )
@@ -379,14 +379,14 @@ fun AboutSettingsPage(
         if (showPrivacyDialog) {
             AboutGlassInfoDialog(
                 icon = Icons.Outlined.Security,
-                title = "Privacy Architecture",
-                subtitle = "Zero telemetry & local storage",
-                intro = "Built around local-first data isolation:",
+                title = "Arsitektur Privasi",
+                subtitle = "Tanpa pelacakan & penyimpanan lokal",
+                intro = "Dirancang dengan isolasi data lokal terlebih dahulu:",
                 items = listOf(
-                    "Zero Telemetry" to "No tracking SDKs, analytics events, or remote crash loggers.",
-                    "Local-Only Database" to "Watch history, bookmarks, and playlists stay on your device.",
-                    "Direct Cloud Auth" to "Credentials connect point-to-point to Trakt, Simkl, and Debrid over HTTPS.",
-                    "On-Device Isolated Storage" to "API keys and preferences stay in sandboxed DataStore storage."
+                    "Tanpa Telemetri" to "Tidak ada SDK pelacak, analitik, maupun log crash terpusat.",
+                    "Basis Data Lokal" to "Riwayat tontonan, bookmark, dan daftar putar tetap di perangkat Anda.",
+                    "Autentikasi Langsung" to "Kredensial terhubung langsung ke Trakt, Simkl, dan Debrid melalui HTTPS.",
+                    "Penyimpanan Terisolasi" to "Kunci API dan preferensi disimpan di DataStore terpisah pada perangkat."
                 ),
                 secondaryActionText = if (DonationConfig.DONATIONS_ENABLED) "Read PRIVACY.md" else null,
                 onSecondaryAction = if (DonationConfig.DONATIONS_ENABLED) {
@@ -396,7 +396,7 @@ fun AboutSettingsPage(
                         } catch (_: Exception) {}
                     }
                 } else null,
-                primaryActionText = "Got it",
+                primaryActionText = "Mengerti",
                 onDismiss = { showPrivacyDialog = false },
                 reduceMotion = reduceMotion
             )

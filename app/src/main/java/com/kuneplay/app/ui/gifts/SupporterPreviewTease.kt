@@ -1199,7 +1199,10 @@ fun ProfileCosmeticsTeaseBanner(
     onExploreGiftBox: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (!CoreBuildConfig.IS_SIDELOAD_BUILD || LocalEntitlements.current.hasAnyCosmetics) return
+    if (!com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED ||
+        !CoreBuildConfig.IS_SIDELOAD_BUILD ||
+        LocalEntitlements.current.hasAnyCosmetics
+    ) return
 
     val reduceMotion = LocalReduceMotion.current
     val previewBannerKeys = remember { PixelArtCatalog.bundledBannerKeys }

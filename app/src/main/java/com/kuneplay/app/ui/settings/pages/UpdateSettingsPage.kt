@@ -51,7 +51,7 @@ fun UpdateSettingsPage(
     val downloadState by updateManager.downloadState.collectAsState()
 
     val preferencesRepository = remember(context) { PreferencesRepository.getInstance(context) }
-    val autoCheckUpdates by preferencesRepository.autoCheckUpdates.collectAsState(initial = true)
+    val autoCheckUpdates by preferencesRepository.autoCheckUpdates.collectAsState(initial = false)
     val includePrereleases by preferencesRepository.includePrereleases.collectAsState(initial = false)
     val lastUpdateCheckTimestamp by preferencesRepository.lastUpdateCheckTimestamp.collectAsState(initial = 0L)
 
@@ -249,12 +249,18 @@ fun UpdateSettingsPage(
         OpenSettingsSectionHeader(title = "Update Preferences")
 
         OpenSettingsToggleRow(
-            title = "Automatic Update Checks",
-            subtitle = "Check GitHub Releases automatically when launching Euthopiar",
-            checked = autoCheckUpdates,
+            title = "Pemeriksaan Pembaruan Otomatis",
+            subtitle = if (AppUpdateConfig.AUTO_CHECK_ENABLED && AppUpdateConfig.isConfigured()) {
+                "Periksa rilis terbaru secara otomatis saat membuka Kuneplay"
+            } else {
+                "Dinonaktifkan karena repositori bersifat privat"
+            },
+            checked = AppUpdateConfig.AUTO_CHECK_ENABLED && AppUpdateConfig.isConfigured() && autoCheckUpdates,
             onCheckedChange = { enabled ->
-                scope.launch {
-                    preferencesRepository.setAutoCheckUpdates(enabled)
+                if (AppUpdateConfig.AUTO_CHECK_ENABLED && AppUpdateConfig.isConfigured()) {
+                    scope.launch {
+                        preferencesRepository.setAutoCheckUpdates(enabled)
+                    }
                 }
             },
             hazeState = hazeState
@@ -351,19 +357,21 @@ fun UpdateSettingsPage(
         // Section 3: Source & Releases
         OpenSettingsSectionHeader(title = "Source & Releases")
 
-        OpenSettingsRow(
-            title = "GitHub Releases Page",
-            subtitle = "Browse all historical versions and APKs on GitHub",
-            onClick = { openUrl(AppUpdateConfig.GITHUB_RELEASES_URL) },
-            trailingContent = {
-                Icon(
-                    imageVector = Icons.Outlined.ChevronRight,
-                    contentDescription = null,
-                    tint = SettingsTokens.TextWhite42,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        )
+        if (AppUpdateConfig.isConfigured() && AppUpdateConfig.GITHUB_RELEASES_URL.isNotBlank()) {
+            OpenSettingsRow(
+                title = "GitHub Releases Page",
+                subtitle = "Browse all historical versions and APKs on GitHub",
+                onClick = { openUrl(AppUpdateConfig.GITHUB_RELEASES_URL) },
+                trailingContent = {
+                    Icon(
+                        imageVector = Icons.Outlined.ChevronRight,
+                        contentDescription = null,
+                        tint = SettingsTokens.TextWhite42,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            )
+        }
 
         // Section 4: Setup & Onboarding
         OpenSettingsSectionHeader(title = "Setup & Onboarding")

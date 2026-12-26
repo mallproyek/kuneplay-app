@@ -29,15 +29,29 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 object AppUpdateConfig {
-    const val GITHUB_OWNER = "TheARCreactorGUY"
-    const val GITHUB_REPO = "Euthopiar"
-    const val GITHUB_REPO_FALLBACK = "Euthopiar-"
-    const val GITHUB_REPO_URL = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO"
-    const val GITHUB_RELEASES_URL = "$GITHUB_REPO_URL/releases"
-    const val GITHUB_LATEST_API_URL = "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
-    const val GITHUB_ALL_RELEASES_API_URL = "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases"
-    const val GITHUB_LATEST_FALLBACK_API_URL = "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO_FALLBACK/releases/latest"
-    const val GITHUB_ALL_FALLBACK_API_URL = "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO_FALLBACK/releases"
+    val AUTO_CHECK_ENABLED: Boolean = com.kuneplay.app.core.BuildConfig.APP_UPDATE_AUTO_CHECK_ENABLED
+    val GITHUB_OWNER: String = com.kuneplay.app.core.BuildConfig.APP_UPDATE_OWNER.trim()
+    val GITHUB_REPO: String = com.kuneplay.app.core.BuildConfig.APP_UPDATE_REPO.trim()
+    const val GITHUB_REPO_FALLBACK: String = ""
+
+    fun isConfigured(): Boolean = GITHUB_OWNER.isNotBlank() && GITHUB_REPO.isNotBlank()
+
+    val GITHUB_REPO_URL: String
+        get() = if (isConfigured()) "https://github.com/$GITHUB_OWNER/$GITHUB_REPO" else ""
+    val GITHUB_RELEASES_URL: String
+        get() = if (isConfigured()) "$GITHUB_REPO_URL/releases" else ""
+    val GITHUB_LATEST_API_URL: String
+        get() = if (isConfigured()) "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases/latest" else ""
+    val GITHUB_ALL_RELEASES_API_URL: String
+        get() = if (isConfigured()) "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases" else ""
+    val GITHUB_LATEST_FALLBACK_API_URL: String
+        get() = if (GITHUB_OWNER.isNotBlank() && GITHUB_REPO_FALLBACK.isNotBlank()) {
+            "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO_FALLBACK/releases/latest"
+        } else ""
+    val GITHUB_ALL_FALLBACK_API_URL: String
+        get() = if (GITHUB_OWNER.isNotBlank() && GITHUB_REPO_FALLBACK.isNotBlank()) {
+            "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO_FALLBACK/releases"
+        } else ""
 }
 
 @Immutable
@@ -122,8 +136,20 @@ class AppUpdateManager private constructor(private val context: Context) {
     }
 
     suspend fun checkForUpdates(forceManual: Boolean = false) {
-        _updateState.value = UpdateCheckState.Checking
         val currentVersion = getCurrentVersionName()
+        if (!forceManual && !AppUpdateConfig.AUTO_CHECK_ENABLED) {
+            _updateState.value = UpdateCheckState.Idle
+            return
+        }
+        if (!AppUpdateConfig.isConfigured()) {
+            _updateState.value = if (forceManual) {
+                UpdateCheckState.Error("Pembaruan otomatis dinonaktifkan karena repositori belum dikonfigurasi.")
+            } else {
+                UpdateCheckState.Idle
+            }
+            return
+        }
+        _updateState.value = UpdateCheckState.Checking
 
         withContext(Dispatchers.IO) {
             try {
@@ -132,11 +158,11 @@ class AppUpdateManager private constructor(private val context: Context) {
 
                 var releaseJson: JSONObject? = null
 
-                if (!includePrereleases) {
+                if (!includePrereleases && AppUpdateConfig.GITHUB_LATEST_API_URL.isNotBlank()) {
                     val request = Request.Builder()
                         .url(AppUpdateConfig.GITHUB_LATEST_API_URL)
                         .header("Accept", "application/vnd.github+json")
-                        .header("User-Agent", "Euthopiar-App")
+                        .header("User-Agent", "Kuneplay-App")
                         .build()
 
                     client.newCall(request).execute().use { response ->
@@ -145,12 +171,11 @@ class AppUpdateManager private constructor(private val context: Context) {
                             if (!body.isNullOrBlank()) {
                                 releaseJson = JSONObject(body)
                             }
-                        } else if (response.code == 404) {
-                            // Fallback to legacy repo if rename hasn't fully propagated
+                        } else if (response.code == 404 && AppUpdateConfig.GITHUB_LATEST_FALLBACK_API_URL.isNotBlank()) {
                             val fallbackReq = Request.Builder()
                                 .url(AppUpdateConfig.GITHUB_LATEST_FALLBACK_API_URL)
                                 .header("Accept", "application/vnd.github+json")
-                                .header("User-Agent", "Euthopiar-App")
+                                .header("User-Agent", "Kuneplay-App")
                                 .build()
                             client.newCall(fallbackReq).execute().use { fbResponse ->
                                 if (fbResponse.isSuccessful) {
@@ -165,11 +190,11 @@ class AppUpdateManager private constructor(private val context: Context) {
                 }
 
                 // If latest release was not found (404, or prereleases requested), query all releases
-                if (releaseJson == null) {
+                if (releaseJson == null && AppUpdateConfig.GITHUB_ALL_RELEASES_API_URL.isNotBlank()) {
                     val request = Request.Builder()
                         .url(AppUpdateConfig.GITHUB_ALL_RELEASES_API_URL)
                         .header("Accept", "application/vnd.github+json")
-                        .header("User-Agent", "Euthopiar-App")
+                        .header("User-Agent", "Kuneplay-App")
                         .build()
 
                     client.newCall(request).execute().use { response ->
@@ -187,11 +212,11 @@ class AppUpdateManager private constructor(private val context: Context) {
                                     }
                                 }
                             }
-                        } else if (response.code == 404) {
+                        } else if (response.code == 404 && AppUpdateConfig.GITHUB_ALL_FALLBACK_API_URL.isNotBlank()) {
                             val fallbackReq = Request.Builder()
                                 .url(AppUpdateConfig.GITHUB_ALL_FALLBACK_API_URL)
                                 .header("Accept", "application/vnd.github+json")
-                                .header("User-Agent", "Euthopiar-App")
+                                .header("User-Agent", "Kuneplay-App")
                                 .build()
                             client.newCall(fallbackReq).execute().use { fbResponse ->
                                 if (fbResponse.isSuccessful) {
@@ -302,7 +327,7 @@ class AppUpdateManager private constructor(private val context: Context) {
                     updatesDir.mkdirs()
                 }
 
-                val apkFile = File(updatesDir, "Euthopiar-${release.versionName}.apk")
+                val apkFile = File(updatesDir, "Kuneplay-${release.versionName}.apk")
                 if (apkFile.exists()) {
                     apkFile.delete()
                 }
@@ -310,7 +335,7 @@ class AppUpdateManager private constructor(private val context: Context) {
                 val client = DohDns.sharedBaseClient
                 val request = Request.Builder()
                     .url(downloadUrl)
-                    .header("User-Agent", "Euthopiar-App")
+                    .header("User-Agent", "Kuneplay-App")
                     .build()
 
                 client.newCall(request).execute().use { response ->
@@ -400,6 +425,7 @@ class AppUpdateManager private constructor(private val context: Context) {
     }
 
     fun openInBrowser(url: String) {
+        if (url.isBlank()) return
         try {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

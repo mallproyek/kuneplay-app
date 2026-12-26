@@ -431,7 +431,7 @@ fun OnboardingScreen(
                             },
                             hazeState = hazeState,
                             isAmoled = isAmoledActive,
-                            leadingContent = if (currentPage == 0) {
+                            leadingContent = if (currentPage == 0 && com.kuneplay.app.data.preferences.AppLocaleManager.LANGUAGE_PICKER_ENABLED) {
                                 {
                                     OnboardingLanguageChip(
                                         label = languageChipLabel,
@@ -647,7 +647,7 @@ fun OnboardingScreen(
                 }
             }
 
-            if (showLanguagePicker) {
+            if (com.kuneplay.app.data.preferences.AppLocaleManager.LANGUAGE_PICKER_ENABLED && showLanguagePicker) {
                 AppLanguagePickerDialog(
                     selectedTag = selectedLanguageTag,
                     onSelect = { chosen ->
@@ -3314,15 +3314,17 @@ private fun OnboardingSetupSummaryCard(
             value = qualitySummary,
             onClick = null,
         )
-        HorizontalDivider(
-            thickness = Dimens.HairlineWidth,
-            color = EuthopiarColors.HairlineDivider,
-        )
-        OnboardingSetupSummaryRow(
-            label = stringResource(R.string.onboarding_summary_language),
-            value = languageSummary,
-            onClick = onOpenLanguagePicker,
-        )
+        if (com.kuneplay.app.data.preferences.AppLocaleManager.LANGUAGE_PICKER_ENABLED) {
+            HorizontalDivider(
+                thickness = Dimens.HairlineWidth,
+                color = EuthopiarColors.HairlineDivider,
+            )
+            OnboardingSetupSummaryRow(
+                label = stringResource(R.string.onboarding_summary_language),
+                value = languageSummary,
+                onClick = onOpenLanguagePicker,
+            )
+        }
     }
 }
 

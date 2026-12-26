@@ -206,7 +206,7 @@ class SimklClient(
     /**
      * Constructs the Simkl OAuth 2.0 (Auth V2) authorization URL with mandatory PKCE (S256).
      * Endpoint: https://simkl.com/oauth2/authorize
-     * Default redirect URI is "Euthopiar://auth/simkl".
+     * Default redirect URI is "kuneplay://auth/simkl".
      */
     fun getAuthorizationUrl(
         redirectUri: String = REDIRECT_URI,
@@ -280,7 +280,7 @@ class SimklClient(
     companion object {
         const val BASE_URL = "https://api.simkl.com"
         const val OAUTH_AUTHORIZE_URL = "https://simkl.com/oauth2/authorize"
-        const val REDIRECT_URI = "Euthopiar://auth/simkl"
+        const val REDIRECT_URI = "kuneplay://auth/simkl"
         val DEFAULT_CLIENT_ID: String = BuildConfig.SIMKL_CLIENT_ID
 
         @Volatile

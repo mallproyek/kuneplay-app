@@ -496,12 +496,13 @@ class TraktClient(
     /**
      * Constructs the Trakt OAuth 2.0 authorization URL with mandatory PKCE (S256).
      * Endpoint: https://trakt.tv/oauth/authorize
-     * Default redirect URI is "https://thearcreactorguy.github.io/Euthopiar/auth/trakt/".
+     * Redirect URI is supplied via BuildConfig.TRAKT_REDIRECT_URI.
      */
     fun getAuthorizationUrl(
         redirectUri: String = REDIRECT_URI,
         state: String? = null
     ): String {
+        if (redirectUri.isBlank()) return ""
         val randomBytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
         val verifier = Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes)
         pendingCodeVerifier = verifier
@@ -533,6 +534,7 @@ class TraktClient(
         codeVerifier: String? = null
     ): Result<TraktTokenResponse> = withContext(Dispatchers.IO) {
         if (code.isBlank()) return@withContext Result.failure(IllegalArgumentException("Code cannot be blank"))
+        if (redirectUri.isBlank()) return@withContext Result.failure(IllegalStateException("Trakt redirect URI is not configured"))
         try {
             val verifier = codeVerifier?.ifBlank { null } ?: pendingCodeVerifier
             val body = mutableMapOf<String, String>(
@@ -601,6 +603,7 @@ class TraktClient(
         redirectUri: String = REDIRECT_URI
     ): Result<TraktTokenResponse> = withContext(Dispatchers.IO) {
         if (refreshToken.isBlank()) return@withContext Result.failure(IllegalArgumentException("Refresh token cannot be blank"))
+        if (redirectUri.isBlank()) return@withContext Result.failure(IllegalStateException("Trakt redirect URI is not configured"))
         try {
             val body = mutableMapOf<String, String>(
                 "refresh_token" to refreshToken,
@@ -637,7 +640,8 @@ class TraktClient(
     companion object {
         const val BASE_URL = "https://api.trakt.tv"
         const val OAUTH_AUTHORIZE_URL = "https://trakt.tv/oauth/authorize"
-        const val REDIRECT_URI = "https://thearcreactorguy.github.io/Euthopiar/auth/trakt/"
+        val REDIRECT_URI: String = BuildConfig.TRAKT_REDIRECT_URI.trim()
+        fun isRedirectConfigured(redirectUri: String = REDIRECT_URI): Boolean = redirectUri.isNotBlank()
         // Public open-source Trakt app client credentials
         val DEFAULT_CLIENT_ID: String = BuildConfig.TRAKT_CLIENT_ID
         val DEFAULT_CLIENT_SECRET: String = BuildConfig.TRAKT_CLIENT_SECRET

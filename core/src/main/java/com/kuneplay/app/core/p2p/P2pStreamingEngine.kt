@@ -387,7 +387,7 @@ object P2pStreamingEngine {
 
             val reqBuilder = Request.Builder()
                 .url(stream.url)
-                .header("User-Agent", "Euthopiar/1.0")
+                .header("User-Agent", "Kuneplay/1.0")
 
             if (existingVerifiedBytes > 0L) {
                 reqBuilder.header("Range", "bytes=$existingVerifiedBytes-")
@@ -399,7 +399,7 @@ object P2pStreamingEngine {
 
             if ((resp.code == 403 || resp.code == 416) && existingVerifiedBytes > 0L) {
                 resp.close()
-                val retryCall = client.newCall(Request.Builder().url(stream.url).header("User-Agent", "Euthopiar/1.0").build())
+                val retryCall = client.newCall(Request.Builder().url(stream.url).header("User-Agent", "Kuneplay/1.0").build())
                 activeCallRef.set(retryCall)
                 resp = retryCall.execute()
             }
@@ -440,7 +440,7 @@ object P2pStreamingEngine {
                 val activeResponse = currentResp ?: run {
                     val retryReq = Request.Builder()
                         .url(stream.url)
-                        .header("User-Agent", "Euthopiar/1.0")
+                        .header("User-Agent", "Kuneplay/1.0")
                         .header("Range", "bytes=$bytesReadTotal-")
                         .build()
                     val nextCall = client.newCall(retryReq)

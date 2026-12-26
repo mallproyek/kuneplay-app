@@ -846,9 +846,9 @@ private fun PluginsRepositoriesTab(
                                 onStatusDialogChange(
                                     if (success) {
                                         com.kuneplay.app.ui.walkthrough.WalkthroughCoordinator.instance.complete(context)
-                                        StatusDialogState.Success(msg ?: "Official repositories installed")
+                                        StatusDialogState.Success(msg ?: "Repositori berhasil disinkronkan")
                                     } else {
-                                        StatusDialogState.Error(msg ?: "Failed to sync repositories")
+                                        StatusDialogState.Error(msg ?: "Gagal menyinkronkan repositori")
                                     }
                                 )
                             }
@@ -866,7 +866,7 @@ private fun PluginsRepositoriesTab(
                                 color = Color.White
                             )
                             Text(
-                                text = "Syncing...",
+                                text = "Menyinkronkan...",
                                 color = Color.White,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium
@@ -879,7 +879,7 @@ private fun PluginsRepositoriesTab(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "Sync official repositories",
+                                text = "Sinkronkan repositori plugin",
                                 color = Color.White,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium

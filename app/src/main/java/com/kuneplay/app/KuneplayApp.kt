@@ -87,15 +87,23 @@ class KuneplayApp : Application(), SingletonImageLoader.Factory {
 
             try {
                 DohDns.initHttpCache(cacheDir)
-                DohDns.DEFAULT.prefetch(
-                    "catalog.nuvio.tv",
-                    "v3.sg.media-imdb.com",
-                    "euthopiar-vault.sehgalvansh716.workers.dev",
-                    "thearcreactorguy.github.io",
-                    "image.tmdb.org",
-                    "api.themoviedb.org",
-                    "graphql.anilist.co"
-                )
+                val prefetchHosts = buildList {
+                    add("catalog.nuvio.tv")
+                    add("v3.sg.media-imdb.com")
+                    listOf(
+                        com.kuneplay.app.core.BuildConfig.TMDB_PROXY_BASE_URL,
+                        com.kuneplay.app.core.BuildConfig.STATIC_CATALOG_BASE_URL
+                    ).forEach { raw ->
+                        val h = runCatching {
+                            if (raw.isBlank()) "" else java.net.URI(raw.trim()).host.orEmpty()
+                        }.getOrDefault("")
+                        if (h.isNotBlank()) add(h)
+                    }
+                    add("image.tmdb.org")
+                    add("api.themoviedb.org")
+                    add("graphql.anilist.co")
+                }.distinct().toTypedArray()
+                DohDns.DEFAULT.prefetch(*prefetchHosts)
             } catch (_: Exception) {}
 
             try {

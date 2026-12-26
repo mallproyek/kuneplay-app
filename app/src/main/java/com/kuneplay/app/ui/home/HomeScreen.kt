@@ -147,7 +147,7 @@ fun HomeScreen(
     val downloadState by updateManager.downloadState.collectAsState()
     val autoPopupShown by updateManager.autoPopupShownForSession.collectAsState()
     val preferencesRepository = remember(context) { PreferencesRepository.getInstance(context) }
-    val autoCheckUpdates by preferencesRepository.autoCheckUpdates.collectAsState(initial = true)
+    val autoCheckUpdates by preferencesRepository.autoCheckUpdates.collectAsState(initial = false)
     val skippedUpdateVersion by preferencesRepository.skippedUpdateVersion.collectAsState(initial = "")
     var showUpdateDialog by remember { mutableStateOf(false) }
     var showDonationDialog by remember { mutableStateOf(false) }
@@ -163,7 +163,11 @@ fun HomeScreen(
 
     // Automatic update check on app launch (deferred until ignition curtain clears)
     LaunchedEffect(autoCheckUpdates) {
-        if (autoCheckUpdates && updateState is UpdateCheckState.Idle) {
+        if (com.kuneplay.app.data.update.AppUpdateConfig.AUTO_CHECK_ENABLED &&
+            com.kuneplay.app.data.update.AppUpdateConfig.isConfigured() &&
+            autoCheckUpdates &&
+            updateState is UpdateCheckState.Idle
+        ) {
             var waitedMs = 0L
             while (com.kuneplay.app.ui.splash.AppLaunchCoordinator.isIgnitionActive.value && waitedMs < 6_000L) {
                 kotlinx.coroutines.delay(50L)
@@ -260,7 +264,7 @@ fun HomeScreen(
     val lazyListState = rememberLazyListState()
     val navbarVisible = com.kuneplay.app.ui.navigation.LocalNavbarVisible.current
     val shouldHideHomeNavbar = showUpdateDialog ||
-        showDonationDialog ||
+        (DonationConfig.DONATIONS_ENABLED && showDonationDialog) ||
         quickActionItem != null ||
         addToPlaylistMedia != null ||
         watchlistSheetMedia != null

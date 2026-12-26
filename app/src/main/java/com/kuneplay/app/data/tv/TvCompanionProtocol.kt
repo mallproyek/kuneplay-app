@@ -10,7 +10,7 @@ object TvCompanionProtocol {
     const val UDP_DISCOVERY_PORT: Int = 47832
     const val UDP_DISCOVER_MAGIC: String = "EUTHOPIAR_DISCOVER_V1"
     const val UDP_ANNOUNCE_MAGIC: String = "EUTHOPIAR_TV_V1"
-    const val QR_URI_SCHEME: String = "euthopiar-tv"
+    const val QR_URI_SCHEME: String = "kuneplay-tv"
     const val QR_URI_HOST: String = "pair"
 
     fun formatEpisodeTag(seasonNumber: Int?, episodeNumber: Int?): String? {
@@ -166,7 +166,7 @@ sealed interface TvPairEvent {
 object TvPairUriParser {
     /**
      * Parses QR pairing deep links of the form:
-     * euthopiar-tv://pair?host=192.168.1.42&port=47831&pin=123456[&name=Living%20Room%20TV]
+     * kuneplay-tv://pair?host=192.168.1.42&port=47831&pin=123456[&name=Living%20Room%20TV]
      */
     fun parse(rawUri: String?): TvPairUriData? {
         val raw = rawUri?.trim()?.takeIf { it.isNotEmpty() } ?: return null

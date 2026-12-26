@@ -847,6 +847,7 @@ object TmdbMediaExtrasClient {
     }
 
     private fun executeGet(url: String, client: OkHttpClient): String? = runCatching {
+        if (!url.startsWith("https://") && !url.startsWith("http://")) return@runCatching null
         val req = Request.Builder()
             .url(url)
             .header("User-Agent", TmdbBridge.DEFAULT_USER_AGENT)

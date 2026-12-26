@@ -143,36 +143,38 @@ fun AppearanceSettingsPage(
         // Section 1: Home Catalog & Scaling
         OpenSettingsSectionHeader(title = stringResource(R.string.settings_appearance_section_catalog))
 
-        OpenSettingsRow(
-            title = stringResource(R.string.settings_app_language_title),
-            subtitle = stringResource(R.string.settings_app_language_subtitle),
-            onClick = { showLanguageDialog = true },
-            trailingContent = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = languageSummary,
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 13.sp,
-                            color = SettingsTokens.TextWhite72
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 148.dp)
-                    )
-                    Icon(
-                        imageVector = Icons.Outlined.ChevronRight,
-                        contentDescription = null,
-                        tint = SettingsTokens.TextWhite42,
-                        modifier = Modifier.size(18.dp)
-                    )
+        if (com.kuneplay.app.data.preferences.AppLocaleManager.LANGUAGE_PICKER_ENABLED) {
+            OpenSettingsRow(
+                title = stringResource(R.string.settings_app_language_title),
+                subtitle = stringResource(R.string.settings_app_language_subtitle),
+                onClick = { showLanguageDialog = true },
+                trailingContent = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = languageSummary,
+                            style = TextStyle(
+                                fontFamily = AppFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 13.sp,
+                                color = SettingsTokens.TextWhite72
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 148.dp)
+                        )
+                        Icon(
+                            imageVector = Icons.Outlined.ChevronRight,
+                            contentDescription = null,
+                            tint = SettingsTokens.TextWhite42,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
-            }
-        )
+            )
+        }
 
         val regionSummary = remember(contentRegionPresets) {
             ContentRegionPreset.formatSelectionSummary(contentRegionPresets)
@@ -670,7 +672,7 @@ fun AppearanceSettingsPage(
             hazeState = hazeState
         )
 
-        if (showLanguageDialog) {
+        if (com.kuneplay.app.data.preferences.AppLocaleManager.LANGUAGE_PICKER_ENABLED && showLanguageDialog) {
             AppLanguagePickerDialog(
                 selectedTag = appLanguageTag,
                 onSelect = { chosen ->

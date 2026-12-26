@@ -16,6 +16,10 @@ fun DonationReminderDialog(
     modifier: Modifier = Modifier,
     hazeState: HazeState? = null,
 ) {
+    if (!com.kuneplay.app.data.common.DonationConfig.DONATIONS_ENABLED) {
+        androidx.compose.runtime.LaunchedEffect(Unit) { onDismiss() }
+        return
+    }
     PremiereSupportOverlayContent(
         isReminderMode = true,
         hazeState = hazeState,

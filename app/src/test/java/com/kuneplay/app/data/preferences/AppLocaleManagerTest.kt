@@ -105,6 +105,7 @@ class AppLocaleManagerTest {
         AppLocaleManager.saveTagSync(context, "unsupported")
         assertEquals("id", AppLocaleManager.readSavedTagSync(context))
         assertEquals(listOf(AppLanguage.INDONESIAN), AppLocaleManager.selectableLanguages)
+        assertFalse(AppLocaleManager.LANGUAGE_PICKER_ENABLED)
     }
 
     @Test
