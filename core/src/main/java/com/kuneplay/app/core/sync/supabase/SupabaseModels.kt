@@ -183,7 +183,7 @@ data class CloudUserProfile(
     @SerialName("user_id") val userId: String,
     val name: String,
     @SerialName("profile_type") val profileType: String = "STANDARD",
-    @SerialName("avatar_id") val avatarId: String = "default1",
+    @SerialName("avatar_id") val avatarId: String = "anime_1",
     @SerialName("custom_avatar_url") val customAvatarUrl: String? = null,
     @SerialName("pin_hash") val pinHash: String? = null,
     @SerialName("pin_salt") val pinSalt: String? = null,
@@ -211,6 +211,17 @@ data class CloudUserAddon(
     @SerialName("addon_type") val addonType: String = "stremio", // "stremio" or "js_repo"
     val name: String? = null,
     @SerialName("is_deleted") val isDeleted: Boolean = false,
+    @SerialName("client_updated_at_ms") val clientUpdatedAtMs: Long = System.currentTimeMillis(),
+    @SerialName("updated_at") val updatedAt: String? = null
+)
+
+@Serializable
+data class CloudProfileWatchActivityItem(
+    @SerialName("user_id") val userId: String,
+    @SerialName("profile_id") val profileId: String,
+    @SerialName("device_id") val deviceId: String = com.kuneplay.app.core.streak.DEFAULT_WATCH_DEVICE_ID,
+    @SerialName("activity_date") val activityDate: String,
+    @SerialName("watch_seconds") val watchSeconds: Int = 0,
     @SerialName("client_updated_at_ms") val clientUpdatedAtMs: Long = System.currentTimeMillis(),
     @SerialName("updated_at") val updatedAt: String? = null
 )

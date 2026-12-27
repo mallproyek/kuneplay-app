@@ -59,11 +59,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kuneplay.app.R
 import com.kuneplay.app.data.profile.ProfileManager
+import com.kuneplay.app.data.profile.ProfileWatchStats
+import com.kuneplay.app.data.profile.ProfileWatchStatsRepository
 import com.kuneplay.app.ui.components.tvFocusable
 import com.kuneplay.app.ui.profile.AvatarWithThinRing
 import com.kuneplay.app.ui.profile.ProfileGlassChip
 import com.kuneplay.app.ui.profile.ProfileGlassPill
 import com.kuneplay.app.ui.profile.ProfileManagementSheet
+import com.kuneplay.app.ui.profile.ProfileWatchStatsCard
 import com.kuneplay.app.ui.profile.SettingsHairlineRow
 import com.kuneplay.app.ui.settings.components.GoogleCloudAccountCard
 import com.kuneplay.app.ui.settings.components.settingsPressable
@@ -106,6 +109,10 @@ fun SettingsRootScreen(
     val unopenedGiftsCount by giftManager.unopenedGiftsCount.collectAsState()
     val streakRepository = remember(context) { com.kuneplay.app.data.streak.StreakRepository.getInstance(context) }
     val streakState by streakRepository.streakState.collectAsStateWithLifecycle()
+    val profileStatsRepository = remember(context) { ProfileWatchStatsRepository.getInstance(context) }
+    val profileStats by remember(activeProfile.id, profileStatsRepository) {
+        profileStatsRepository.observeStats(activeProfile.id)
+    }.collectAsStateWithLifecycle(initialValue = ProfileWatchStats(isReady = false))
 
     val isAmoled = LocalAmoledMode.current
     val reduceMotion = LocalReduceMotion.current
@@ -291,6 +298,11 @@ fun SettingsRootScreen(
             } else {
                 // Normal Hub Categories Mode
 
+                // Category: Akun & Profil
+                item(key = "group_account_header") {
+                    SettingsSectionHeader(title = stringResource(SettingsCategory.Account.titleRes))
+                }
+
                 // 3. Account Row
                 item(key = "account_row") {
                     val entitlements = com.kuneplay.app.data.gifts.LocalEntitlements.current
@@ -312,7 +324,7 @@ fun SettingsRootScreen(
                         EuthopiarColors.SurfaceLow.copy(alpha = 0.86f)
                     }
 
-                    Column(
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = Dimens.spacing20)
@@ -450,21 +462,35 @@ fun SettingsRootScreen(
                                 )
                             }
                         }
-
-                        Spacer(modifier = Modifier.height(Dimens.spacing12))
                     }
                 }
 
-                // 3a. Fase 9: Watching Streak Card (current + longest streak, hidden for Guest)
+                // 3a. Fase 10: Active-profile basic statistics card
+                item(key = "profile_stats_card") {
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = Dimens.spacing20)
+                            .padding(top = Dimens.spacing12)
+                            .gpuStaggeredEntrance(
+                                key = "profile_stats_card",
+                                index = 1,
+                                revealedKeys = revealedKeys
+                            )
+                    ) {
+                        ProfileWatchStatsCard(stats = profileStats)
+                    }
+                }
+
+                // 3b. Fase 9: Watching Streak Card (current + longest streak, hidden for Guest)
                 if (!streakState.isGuest && streakState.isReady) {
                     item(key = "profile_streak_card") {
                         Box(
                             modifier = Modifier
                                 .padding(horizontal = Dimens.spacing20)
-                                .padding(bottom = Dimens.spacing12)
+                                .padding(top = Dimens.spacing12)
                                 .gpuStaggeredEntrance(
                                     key = "profile_streak_card",
-                                    index = 1,
+                                    index = 2,
                                     revealedKeys = revealedKeys
                                 )
                         ) {
@@ -473,15 +499,15 @@ fun SettingsRootScreen(
                     }
                 }
 
-                // 3b. Google Cloud Sync Card
+                // 3c. Google Cloud Sync Card
                 item(key = "google_cloud_sync_card") {
                     Box(
                         modifier = Modifier
                             .padding(horizontal = Dimens.spacing20)
-                            .padding(bottom = Dimens.spacing24)
+                            .padding(top = Dimens.spacing12, bottom = Dimens.spacing8)
                             .gpuStaggeredEntrance(
                                 key = "google_cloud_sync_card",
-                                index = 1,
+                                index = 3,
                                 revealedKeys = revealedKeys
                             )
                     ) {
@@ -489,36 +515,15 @@ fun SettingsRootScreen(
                     }
                 }
 
-                // 4. Settings Groups
-
-                // Group 1: General
-                item(key = "group_general_header") {
-                    SettingsSectionHeader(title = stringResource(SettingsCategory.General.titleRes))
+                // Category: Tampilan
+                item(key = "group_appearance_header") {
+                    SettingsSectionHeader(title = stringResource(SettingsCategory.Appearance.titleRes))
                 }
-
-                item(key = "row_playback") {
-                    Box(
-                        modifier = Modifier.gpuStaggeredEntrance(
-                            key = "row_playback",
-                            index = 2,
-                            revealedKeys = revealedKeys
-                        )
-                    ) {
-                        SettingsHairlineRow(
-                            title = stringResource(SettingsPage.Playback.titleRes),
-                            subtitle = stringResource(SettingsPage.Playback.subtitleRes),
-                            icon = SettingsPage.Playback.icon,
-                            onClick = { onNavigateToPage(SettingsPage.Playback.route) }
-                        )
-                    }
-                    SettingsRowHairline()
-                }
-
                 item(key = "row_appearance") {
                     Box(
                         modifier = Modifier.gpuStaggeredEntrance(
                             key = "row_appearance",
-                            index = 3,
+                            index = 4,
                             revealedKeys = revealedKeys
                         )
                     ) {
@@ -532,7 +537,139 @@ fun SettingsRootScreen(
                     Spacer(modifier = Modifier.height(Dimens.spacing24))
                 }
 
-                // Group 2: Ecosystem & Plugins (Hidden for Kids)
+                // Category: Pemutaran
+                item(key = "group_playback_header") {
+                    SettingsSectionHeader(title = stringResource(SettingsCategory.Playback.titleRes))
+                }
+                item(key = "row_playback") {
+                    Box(
+                        modifier = Modifier.gpuStaggeredEntrance(
+                            key = "row_playback",
+                            index = 5,
+                            revealedKeys = revealedKeys
+                        )
+                    ) {
+                        SettingsHairlineRow(
+                            title = stringResource(SettingsPage.Playback.titleRes),
+                            subtitle = stringResource(SettingsPage.Playback.subtitleRes),
+                            icon = SettingsPage.Playback.icon,
+                            onClick = { onNavigateToPage(SettingsPage.Playback.route) }
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(Dimens.spacing24))
+                }
+
+                // Category: Unduhan
+                item(key = "group_downloads_header") {
+                    SettingsSectionHeader(title = stringResource(SettingsCategory.Downloads.titleRes))
+                }
+                item(key = "row_downloads") {
+                    Box(
+                        modifier = Modifier.gpuStaggeredEntrance(
+                            key = "row_downloads",
+                            index = 6,
+                            revealedKeys = revealedKeys
+                        )
+                    ) {
+                        SettingsHairlineRow(
+                            title = stringResource(SettingsPage.Downloads.titleRes),
+                            subtitle = stringResource(SettingsPage.Downloads.subtitleRes),
+                            icon = SettingsPage.Downloads.icon,
+                            onClick = { onNavigateToPage(SettingsPage.Downloads.route) }
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(Dimens.spacing24))
+                }
+
+                // Category: Notifikasi (Fase 11 framework)
+                item(key = "group_notifications_header") {
+                    SettingsSectionHeader(title = stringResource(SettingsCategory.Notifications.titleRes))
+                }
+                item(key = "row_notifications") {
+                    Box(
+                        modifier = Modifier.gpuStaggeredEntrance(
+                            key = "row_notifications",
+                            index = 6,
+                            revealedKeys = revealedKeys
+                        )
+                    ) {
+                        SettingsHairlineRow(
+                            title = stringResource(SettingsPage.Notifications.titleRes),
+                            subtitle = stringResource(SettingsPage.Notifications.subtitleRes),
+                            icon = SettingsPage.Notifications.icon,
+                            onClick = { onNavigateToPage(SettingsPage.Notifications.route) }
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(Dimens.spacing24))
+                }
+
+                // Category: Kai & Yura Assistant (Fase 12 framework)
+                item(key = "group_assistant_header") {
+                    SettingsSectionHeader(title = stringResource(SettingsCategory.Assistant.titleRes))
+                }
+                item(key = "row_assistant") {
+                    Box(
+                        modifier = Modifier.gpuStaggeredEntrance(
+                            key = "row_assistant",
+                            index = 6,
+                            revealedKeys = revealedKeys
+                        )
+                    ) {
+                        SettingsHairlineRow(
+                            title = stringResource(SettingsPage.Assistant.titleRes),
+                            subtitle = stringResource(SettingsPage.Assistant.subtitleRes),
+                            icon = SettingsPage.Assistant.icon,
+                            onClick = { onNavigateToPage(SettingsPage.Assistant.route) }
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(Dimens.spacing24))
+                }
+
+                // Category: Privasi
+                item(key = "group_privacy_header") {
+                    SettingsSectionHeader(title = stringResource(SettingsCategory.Privacy.titleRes))
+                }
+                item(key = "row_privacy") {
+                    Box(
+                        modifier = Modifier.gpuStaggeredEntrance(
+                            key = "row_privacy",
+                            index = 6,
+                            revealedKeys = revealedKeys
+                        )
+                    ) {
+                        SettingsHairlineRow(
+                            title = stringResource(SettingsPage.Privacy.titleRes),
+                            subtitle = stringResource(SettingsPage.Privacy.subtitleRes),
+                            icon = SettingsPage.Privacy.icon,
+                            onClick = { onNavigateToPage(SettingsPage.Privacy.route) }
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(Dimens.spacing24))
+                }
+
+                // Category: Bahasa
+                item(key = "group_language_header") {
+                    SettingsSectionHeader(title = stringResource(SettingsCategory.Language.titleRes))
+                }
+                item(key = "row_language") {
+                    Box(
+                        modifier = Modifier.gpuStaggeredEntrance(
+                            key = "row_language",
+                            index = 6,
+                            revealedKeys = revealedKeys
+                        )
+                    ) {
+                        SettingsHairlineRow(
+                            title = stringResource(SettingsPage.Language.titleRes),
+                            subtitle = stringResource(SettingsPage.Language.subtitleRes),
+                            icon = SettingsPage.Language.icon,
+                            onClick = { onNavigateToPage(SettingsPage.Language.route) }
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(Dimens.spacing24))
+                }
+
+                // Category: Ekosistem & Plugin (Hidden for Kids)
                 if (SettingsPage.Plugins.isVisibleFor(activeProfile)) {
                     item(key = "group_ecosystem_header") {
                         SettingsSectionHeader(title = stringResource(SettingsCategory.Ecosystem.titleRes))
@@ -542,7 +679,7 @@ fun SettingsRootScreen(
                         Box(
                             modifier = Modifier.gpuStaggeredEntrance(
                                 key = "row_integrations",
-                                index = 4,
+                                index = 7,
                                 revealedKeys = revealedKeys
                             )
                         ) {
@@ -563,7 +700,7 @@ fun SettingsRootScreen(
                                 .fillMaxWidth()
                                 .gpuStaggeredEntrance(
                                     key = "row_plugins",
-                                    index = 5,
+                                    index = 7,
                                     revealedKeys = revealedKeys
                                 )
                                 .clip(ShapeCard)
@@ -599,7 +736,7 @@ fun SettingsRootScreen(
                             Box(
                                 modifier = Modifier.gpuStaggeredEntrance(
                                     key = "row_gifts",
-                                    index = 6,
+                                    index = 7,
                                     revealedKeys = revealedKeys
                                 )
                             ) {
@@ -623,7 +760,7 @@ fun SettingsRootScreen(
                             Box(
                                 modifier = Modifier.gpuStaggeredEntrance(
                                     key = "row_supporters",
-                                    index = 6,
+                                    index = 7,
                                     revealedKeys = revealedKeys
                                 )
                             ) {
@@ -642,7 +779,7 @@ fun SettingsRootScreen(
                         Box(
                             modifier = Modifier.gpuStaggeredEntrance(
                                 key = "row_tv_companion",
-                                index = 6,
+                                index = 7,
                                 revealedKeys = revealedKeys
                             )
                         ) {
@@ -666,16 +803,15 @@ fun SettingsRootScreen(
                     }
                 }
 
-                // Group 3: Advanced
-                item(key = "group_advanced_header") {
-                    SettingsSectionHeader(title = stringResource(SettingsCategory.Advanced.titleRes))
+                // Category: Penyimpanan & Cache
+                item(key = "group_storage_header") {
+                    SettingsSectionHeader(title = stringResource(SettingsCategory.Storage.titleRes))
                 }
-
                 item(key = "row_storage") {
                     Box(
                         modifier = Modifier.gpuStaggeredEntrance(
                             key = "row_storage",
-                            index = 6,
+                            index = 8,
                             revealedKeys = revealedKeys
                         )
                     ) {
@@ -689,7 +825,7 @@ fun SettingsRootScreen(
                     Spacer(modifier = Modifier.height(Dimens.spacing24))
                 }
 
-                // Group 4: About
+                // Category: Tentang
                 item(key = "group_about_header") {
                     SettingsSectionHeader(title = stringResource(SettingsCategory.About.titleRes))
                 }
@@ -699,7 +835,7 @@ fun SettingsRootScreen(
                         Box(
                             modifier = Modifier.gpuStaggeredEntrance(
                                 key = "row_help_feedback",
-                                index = 6,
+                                index = 9,
                                 revealedKeys = revealedKeys
                             )
                         ) {
@@ -718,7 +854,7 @@ fun SettingsRootScreen(
                     Box(
                         modifier = Modifier.gpuStaggeredEntrance(
                             key = "row_updates",
-                            index = 6,
+                            index = 9,
                             revealedKeys = revealedKeys
                         )
                     ) {
@@ -736,7 +872,7 @@ fun SettingsRootScreen(
                     Box(
                         modifier = Modifier.gpuStaggeredEntrance(
                             key = "row_about",
-                            index = 6,
+                            index = 9,
                             revealedKeys = revealedKeys
                         )
                     ) {

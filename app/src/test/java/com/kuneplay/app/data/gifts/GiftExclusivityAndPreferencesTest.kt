@@ -40,30 +40,45 @@ class GiftExclusivityAndPreferencesTest {
     }
 
     @Test
-    fun `default avatar catalog has 8 presets and supports hide plus reset roundtrip`() = runBlocking {
-        assertEquals(8, defaultAvatarPresets.size)
-        assertEquals((1..8).map { "default$it" }, defaultAvatarPresets.map { it.id })
+    fun `default avatar catalog has 15 presets and supports hide plus reset roundtrip`() = runBlocking {
+        assertEquals(15, defaultAvatarPresets.size)
+        assertEquals(
+            (1..5).map { "anime_$it" } +
+                (1..5).map { "donghua_$it" } +
+                (1..5).map { "film_$it" },
+            defaultAvatarPresets.map { it.id },
+        )
+        assertEquals("anime_1", DEFAULT_AVATAR_ID)
+        assertEquals("profiles/asset_avatar_anime_1.webp", com.kuneplay.app.data.profile.DEFAULT_AVATAR_ASSET_PATH)
+        defaultAvatarPresets.forEach { preset ->
+            assertEquals("profiles/asset_avatar_${preset.id}.webp", preset.assetPath)
+            assertEquals(
+                preset.assetPath,
+                com.kuneplay.app.data.profile.getProfileAvatarAssetPath(preset.id),
+            )
+        }
         prefs.resetHiddenDefaultAvatars()
         assertTrue(prefs.hiddenDefaultAvatarIds.first().isEmpty())
 
-        prefs.setDefaultAvatarHidden("default2", true)
-        prefs.setDefaultAvatarHidden("default7", true)
-        assertEquals(setOf("default2", "default7"), prefs.hiddenDefaultAvatarIds.first())
+        prefs.setDefaultAvatarHidden("anime_2", true)
+        prefs.setDefaultAvatarHidden("donghua_4", true)
+        prefs.setDefaultAvatarHidden("film_5", true)
+        assertEquals(setOf("anime_2", "donghua_4", "film_5"), prefs.hiddenDefaultAvatarIds.first())
 
         val exported = prefs.getAllSyncableSettings()
-        assertEquals("default2,default7", exported["hidden_default_avatar_ids"])
+        assertEquals("anime_2,donghua_4,film_5", exported["hidden_default_avatar_ids"])
 
         prefs.resetHiddenDefaultAvatars()
         assertTrue(prefs.hiddenDefaultAvatarIds.first().isEmpty())
 
         prefs.applySyncableSettings(exported, isInitialRestore = false)
-        assertEquals(setOf("default2", "default7"), prefs.hiddenDefaultAvatarIds.first())
+        assertEquals(setOf("anime_2", "donghua_4", "film_5"), prefs.hiddenDefaultAvatarIds.first())
     }
 
     @Test
     fun `gifted avatar and pixel banner strictly stay exclusive to 1 profile at a time`() {
         val profA = profileManager.profiles.value.firstOrNull() ?: profileManager.addProfile("Alex", DEFAULT_AVATAR_ID)
-        val profB = profileManager.addProfile("Sam", "default3")
+        val profB = profileManager.addProfile("Sam", "film_2")
 
         // Equip gifted avatar & pixel banner onto Profile A
         assertTrue(profileManager.equipGiftedAvatarExclusive(profA.id, "gift:neon_fox"))
@@ -86,30 +101,69 @@ class GiftExclusivityAndPreferencesTest {
     }
 
     @Test
-    fun `legacy avatar_1 to 8 and old presets migrate safely to default1 without losing custom or gifted avatars`() {
-        assertEquals("default1", normalizeProfileAvatarId("avatar_1"))
-        assertEquals("default1", normalizeProfileAvatarId("avatar_5"))
-        assertEquals("default1", normalizeProfileAvatarId("noir"))
-        assertEquals("default1", normalizeProfileAvatarId(""))
-        assertEquals("default4", normalizeProfileAvatarId("Default4"))
+    fun `legacy default and numeric avatar ids migrate safely to anime_1 without losing custom or gifted avatars`() {
+        assertEquals("anime_1", normalizeProfileAvatarId("avatar_1"))
+        assertEquals("anime_1", normalizeProfileAvatarId("avatar_5"))
+        assertEquals("anime_1", normalizeProfileAvatarId("noir"))
+        assertEquals("anime_1", normalizeProfileAvatarId(""))
+        assertEquals("anime_1", normalizeProfileAvatarId(null))
+        assertEquals("anime_1", normalizeProfileAvatarId("default1"))
+        assertEquals("anime_1", normalizeProfileAvatarId("default8"))
+        assertEquals("anime_1", normalizeProfileAvatarId("Default4"))
+        assertEquals("anime_1", normalizeProfileAvatarId("unknown_avatar"))
         assertEquals("custom:photo.png", normalizeProfileAvatarId("custom:photo.png"))
         assertEquals("gift:neon_fox", normalizeProfileAvatarId("gift:neon_fox"))
+    }
 
+    @Test
+    fun `new 15 preset ids, legacy asset filenames and typo normalize to canonical ids`() {
+        defaultAvatarPresets.forEach { preset ->
+            assertEquals(preset.id, normalizeProfileAvatarId(preset.id))
+            assertEquals(preset.id, normalizeProfileAvatarId("profiles/${preset.assetPath.substringAfterLast('/')}"))
+            val fileName = "asset_avatar_${preset.id}"
+            assertEquals(preset.id, normalizeProfileAvatarId(fileName))
+            assertEquals(preset.id, normalizeProfileAvatarId("$fileName.webp"))
+            assertEquals(preset.id, normalizeProfileAvatarId("$fileName.png"))
+            assertEquals(preset.id, normalizeProfileAvatarId("profiles/$fileName.webp"))
+            assertEquals(preset.id, normalizeProfileAvatarId(preset.id.uppercase()))
+        }
+        // Typo present in the original avatar asset archive.
+        assertEquals("donghua_5", normalizeProfileAvatarId("asset_avatat_donghua_5"))
+        assertEquals("donghua_5", normalizeProfileAvatarId("asset_avatat_donghua_5.webp"))
+        assertEquals("donghua_5", normalizeProfileAvatarId("profiles/asset_avatat_donghua_5"))
+        // Other preserved avatar formats.
+        assertEquals("file:///tmp/me.jpg", normalizeProfileAvatarId("file:///tmp/me.jpg"))
+        assertEquals("content://media/1", normalizeProfileAvatarId("content://media/1"))
+        assertEquals("/data/avatar.png", normalizeProfileAvatarId("/data/avatar.png"))
+    }
+
+    @Test
+    fun `restoreProfiles normalizes legacy avatars while preserving new presets, custom and gifted`() {
         profileManager.restoreProfiles(
             listOf(
                 UserProfile(id = "default_user", name = "OldPreset", avatarId = "avatar_3", avatarPresetId = "avatar_3"),
                 UserProfile(id = "legacy_user", name = "Legacy", avatarId = "noir", avatarPresetId = "noir"),
-                UserProfile(id = "new_user", name = "NewPick", avatarId = "default6", avatarPresetId = "default6"),
+                UserProfile(id = "new_user", name = "NewPick", avatarId = "donghua_5", avatarPresetId = "donghua_5"),
+                UserProfile(id = "file_user", name = "FromFile", avatarId = "profiles/asset_avatat_donghua_5.webp", avatarPresetId = "profiles/asset_avatat_donghua_5.webp"),
+                UserProfile(id = "film_user", name = "Film", avatarId = "film_3", avatarPresetId = "film_3"),
                 UserProfile(id = "custom_user", name = "Custom", avatarId = "custom:me.jpg", avatarPresetId = "custom:me.jpg"),
                 UserProfile(id = "gift_user", name = "Gifted", avatarId = "gift:neon_fox", avatarPresetId = "gift:neon_fox"),
             )
         )
         val migrated = profileManager.profiles.value.associateBy { it.id }
-        assertEquals("default1", migrated.getValue("default_user").avatarId)
-        assertEquals("default1", migrated.getValue("legacy_user").avatarId)
-        assertEquals("default6", migrated.getValue("new_user").avatarId)
+        assertEquals("anime_1", migrated.getValue("default_user").avatarId)
+        assertEquals("anime_1", migrated.getValue("default_user").avatarPresetId)
+        assertEquals("anime_1", migrated.getValue("legacy_user").avatarId)
+        assertEquals("donghua_5", migrated.getValue("new_user").avatarId)
+        assertEquals("donghua_5", migrated.getValue("file_user").avatarId)
+        assertEquals("film_3", migrated.getValue("film_user").avatarId)
         assertEquals("custom:me.jpg", migrated.getValue("custom_user").avatarId)
         assertEquals("gift:neon_fox", migrated.getValue("gift_user").avatarId)
+        // Cinema default profile uses a film preset.
+        val cinema = migrated.values.firstOrNull { it.id == "cinema_user" }
+        if (cinema != null) {
+            assertEquals("film_1", cinema.avatarId)
+        }
     }
 
     @Test
@@ -181,7 +235,7 @@ class GiftExclusivityAndPreferencesTest {
             userId = "u1",
             name = prof.name,
             profileType = prof.type.name,
-            avatarId = "default1",
+            avatarId = "anime_1",
             equippedCosmetics = emptyMap(),
             hasRemoteEquippedCosmetics = false,
         )

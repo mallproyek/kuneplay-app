@@ -273,7 +273,7 @@ fun LibraryScreen(
             modifier = Modifier.fillMaxSize()
         ) {
         AnimatedContent(
-            targetState = selectedPlaylistForDetail,
+            targetState = selectedPlaylistForDetail?.id,
             transitionSpec = {
                 if (reduceMotion) {
                     EnterTransition.None.togetherWith(ExitTransition.None)
@@ -301,7 +301,13 @@ fun LibraryScreen(
             },
             label = "playlistTransition",
             modifier = Modifier.fillMaxSize()
-        ) { currentPlaylist ->
+        ) { playlistId ->
+            val currentPlaylist = if (playlistId == null) {
+                null
+            } else {
+                playlists.firstOrNull { it.id == playlistId }
+                    ?: selectedPlaylistForDetail?.takeIf { it.id == playlistId }
+            }
             if (currentPlaylist != null) {
                 // Full-screen Playlist Detail Screen
                 PlaylistDetailView(
@@ -348,6 +354,22 @@ fun LibraryScreen(
                     onRemoveItem = { itemKey ->
                         viewModel.removeItemFromPlaylist(currentPlaylist.id, itemKey)
                     },
+                    onRenamePlaylist = { id, newTitle ->
+                        val renamed = viewModel.renamePlaylist(id, newTitle)
+                        if (renamed) {
+                            snackbarController.show(
+                                context.getString(R.string.library_playlist_renamed, newTitle)
+                            )
+                        } else {
+                            snackbarController.show(
+                                context.getString(R.string.library_playlist_rename_failed)
+                            )
+                        }
+                    },
+                    onReorderItem = { playlistId, fromIndex, toIndex ->
+                        viewModel.reorderPlaylistItems(playlistId, fromIndex, toIndex)
+                    },
+                    existingPlaylists = playlists,
                     hazeState = hazeState
                 )
             } else {
@@ -621,6 +643,18 @@ fun LibraryScreen(
                             gridState = playlistsGridState,
                             onDeletePlaylist = { id ->
                                 viewModel.deletePlaylist(id)
+                            },
+                            onRenamePlaylist = { id, newTitle ->
+                                val renamed = viewModel.renamePlaylist(id, newTitle)
+                                if (renamed) {
+                                    snackbarController.show(
+                                        context.getString(R.string.library_playlist_renamed, newTitle)
+                                    )
+                                } else {
+                                    snackbarController.show(
+                                        context.getString(R.string.library_playlist_rename_failed)
+                                    )
+                                }
                             },
                             hazeState = hazeState
                         )

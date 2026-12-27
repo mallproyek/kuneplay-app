@@ -463,6 +463,9 @@ class PlayerViewModel(
     private val streakRepository by lazy {
         com.kuneplay.app.data.streak.StreakRepository.getInstance(getApplication())
     }
+    private val profileWatchStatsRepository by lazy {
+        com.kuneplay.app.data.profile.ProfileWatchStatsRepository.getInstance(getApplication())
+    }
     private val streakProfileManager by lazy {
         com.kuneplay.app.data.profile.ProfileManager.getInstance(getApplication())
     }
@@ -5953,6 +5956,16 @@ class PlayerViewModel(
                                         isTrailer = false,
                                     )
                                 }
+                                // Fase 10: same valid playback seconds feed per-profile watch statistics.
+                                runCatching {
+                                    profileWatchStatsRepository.recordPlaybackTick(
+                                        elapsedSeconds = wholeSeconds,
+                                        profileId = streakProfileManager.activeProfile.value.id,
+                                        mediaId = currentMediaId,
+                                        isPlaying = true,
+                                        isTrailer = false,
+                                    )
+                                }
                             }
                         }
                     } else {
@@ -7466,6 +7479,9 @@ class PlayerViewModel(
         persistenceScope.launch {
             runCatching {
                 streakRepository.flushPendingToDb(triggerSync = triggerSync)
+            }
+            runCatching {
+                profileWatchStatsRepository.flushPendingToDb(triggerSync = triggerSync)
             }
         }
     }

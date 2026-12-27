@@ -5,12 +5,15 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -19,7 +22,11 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,7 +51,9 @@ import com.kuneplay.app.data.repository.Playlist
 import com.kuneplay.app.ui.components.EuthopiarGlassDialog
 import com.kuneplay.app.ui.library.LibraryColors
 import com.kuneplay.app.ui.library.LibraryTypography
+import com.kuneplay.app.ui.library.components.CreatePlaylistDialog
 import com.kuneplay.app.ui.library.components.LibraryGlassIconTile
+import com.kuneplay.app.ui.library.components.LibraryGlassOverflowButton
 import com.kuneplay.app.ui.library.components.LibraryGlassPill
 import com.kuneplay.app.ui.library.components.PlaylistMosaic
 import com.kuneplay.app.ui.library.sanitizeTitle
@@ -68,11 +77,28 @@ fun PlaylistsTab(
     onCreatePlaylistClick: () -> Unit,
     gridState: LazyGridState,
     onDeletePlaylist: ((String) -> Unit)? = null,
+    onRenamePlaylist: ((String, String) -> Unit)? = null,
     modifier: Modifier = Modifier,
     hazeState: HazeState? = null
 ) {
     var playlistToDelete by remember { mutableStateOf<Playlist?>(null) }
+    var playlistToRename by remember { mutableStateOf<Playlist?>(null) }
     val revealedKeys = remember { mutableSetOf<Any>() }
+
+    if (playlistToRename != null && onRenamePlaylist != null) {
+        val target = playlistToRename!!
+        CreatePlaylistDialog(
+            onDismiss = { playlistToRename = null },
+            onConfirm = { newTitle ->
+                playlistToRename = null
+                onRenamePlaylist(target.id, newTitle)
+            },
+            existingPlaylists = playlists.filter { it.id != target.id && !it.isSystem },
+            hazeState = hazeState,
+            initialTitle = sanitizeTitle(target.title),
+            isRename = true
+        )
+    }
 
     if (playlistToDelete != null) {
         val target = playlistToDelete!!
@@ -170,8 +196,15 @@ fun PlaylistsTab(
                 index = index,
                 playlist = playlist,
                 revealedKeys = revealedKeys,
+                hazeState = hazeState,
                 onClick = { onSelectPlaylist(playlist) },
                 onLongClick = if (!playlist.isSystem && onDeletePlaylist != null) {
+                    { playlistToDelete = playlist }
+                } else null,
+                onRenameClick = if (!playlist.isSystem && onRenamePlaylist != null) {
+                    { playlistToRename = playlist }
+                } else null,
+                onDeleteClick = if (!playlist.isSystem && onDeletePlaylist != null) {
                     { playlistToDelete = playlist }
                 } else null
             )
@@ -200,8 +233,11 @@ private fun StaggeredPlaylistTile(
     index: Int,
     playlist: Playlist,
     revealedKeys: MutableSet<Any>,
+    hazeState: HazeState?,
     onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null
+    onLongClick: (() -> Unit)? = null,
+    onRenameClick: (() -> Unit)? = null,
+    onDeleteClick: (() -> Unit)? = null
 ) {
     val posters = remember(playlist.items) {
         playlist.items.mapNotNull { it.posterUrl ?: it.backdropUrl }.take(4)
@@ -236,6 +272,73 @@ private fun StaggeredPlaylistTile(
                 overlayAlpha = 0.28f,
                 modifier = Modifier.fillMaxSize()
             )
+
+            if (onRenameClick != null || onDeleteClick != null) {
+                var showMenu by remember { mutableStateOf(false) }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(Dimens.spacing4)
+                ) {
+                    LibraryGlassOverflowButton(
+                        onClick = { showMenu = true },
+                        hazeState = hazeState
+                    )
+                    DropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false }
+                    ) {
+                        if (onRenameClick != null) {
+                            DropdownMenuItem(
+                                text = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Edit,
+                                            contentDescription = null,
+                                            tint = EuthopiarColors.TextWhite82,
+                                            modifier = Modifier.size(Dimens.iconS)
+                                        )
+                                        Spacer(modifier = Modifier.width(Dimens.spacing8))
+                                        Text(
+                                            text = stringResource(R.string.library_playlist_action_rename),
+                                            style = LibraryTypography.metadata11,
+                                            color = EuthopiarColors.TextWhite96
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    onRenameClick()
+                                }
+                            )
+                        }
+                        if (onDeleteClick != null) {
+                            DropdownMenuItem(
+                                text = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.DeleteOutline,
+                                            contentDescription = null,
+                                            tint = EuthopiarColors.DestructiveText,
+                                            modifier = Modifier.size(Dimens.iconS)
+                                        )
+                                        Spacer(modifier = Modifier.width(Dimens.spacing8))
+                                        Text(
+                                            text = stringResource(R.string.library_playlist_action_delete),
+                                            style = LibraryTypography.metadata11,
+                                            color = EuthopiarColors.DestructiveText
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    onDeleteClick()
+                                }
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(Dimens.spacing8))

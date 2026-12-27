@@ -111,7 +111,15 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 _selectedFilter.value = LibraryFilter.DOWNLOADS
             }
             LibrarySection.SAVED -> {
-                if (_selectedFilter.value !in listOf(LibraryFilter.ALL, LibraryFilter.WATCHLIST, LibraryFilter.FAVORITES, LibraryFilter.TO_BE_WATCHED, LibraryFilter.COMPLETED)) {
+                if (_selectedFilter.value !in listOf(
+                        LibraryFilter.ALL,
+                        LibraryFilter.WATCHLIST,
+                        LibraryFilter.FAVORITES,
+                        LibraryFilter.TO_BE_WATCHED,
+                        LibraryFilter.WATCHING,
+                        LibraryFilter.COMPLETED
+                    )
+                ) {
                     _selectedFilter.value = LibraryFilter.ALL
                 }
             }
@@ -171,6 +179,14 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             playlistRepository.deletePlaylist(id)
         }
+    }
+
+    fun renamePlaylist(id: String, newTitle: String): Boolean {
+        return playlistRepository.renamePlaylist(id, newTitle)
+    }
+
+    fun reorderPlaylistItems(playlistId: String, fromIndex: Int, toIndex: Int): Boolean {
+        return playlistRepository.reorderPlaylistItems(playlistId, fromIndex, toIndex)
     }
 
     fun updatePlaylistLastPlayed(id: String) {
@@ -541,8 +557,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         _selectedFilter.value = filter
         when (filter) {
             LibraryFilter.DOWNLOADS -> _selectedSection.value = LibrarySection.DOWNLOADS
-            LibraryFilter.WATCHLIST, LibraryFilter.FAVORITES, LibraryFilter.TO_BE_WATCHED -> _selectedSection.value = LibrarySection.SAVED
-            LibraryFilter.HISTORY, LibraryFilter.WATCHING -> _selectedSection.value = LibrarySection.PLAYLIST
+            LibraryFilter.WATCHLIST, LibraryFilter.FAVORITES, LibraryFilter.TO_BE_WATCHED, LibraryFilter.WATCHING -> _selectedSection.value = LibrarySection.SAVED
+            LibraryFilter.HISTORY -> _selectedSection.value = LibrarySection.PLAYLIST
             LibraryFilter.ALL -> {
                 if (_selectedSection.value == LibrarySection.DOWNLOADS) {
                     _selectedSection.value = LibrarySection.SAVED

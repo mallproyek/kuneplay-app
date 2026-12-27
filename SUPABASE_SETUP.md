@@ -1,4 +1,4 @@
-# Panduan Setup Supabase — Kuneplay (Fase 7)
+# Panduan Setup Supabase — Kuneplay (Fase 7–10)
 
 Dokumen ini menjelaskan cara menyiapkan proyek Supabase untuk **Kuneplay** tanpa mengubah sistem sinkronisasi `SupabaseSyncManager` dan `MediaSyncManager` yang sudah ada.
 
@@ -95,7 +95,7 @@ create table if not exists public.profiles (
   profile_id text not null,
   name text not null,
   profile_type text not null default 'STANDARD',
-  avatar_id text not null default 'default1',
+  avatar_id text not null default 'anime_1',
   custom_avatar_url text, -- Hanya URL teks ringan, jangan simpan base64/file besar
   pin_hash text,
   pin_salt text,
@@ -390,6 +390,55 @@ drop policy if exists "watch_activity_delete_own" on public.watch_activity;
 create policy "watch_activity_delete_own" on public.watch_activity
   for delete to authenticated using (auth.uid() = user_id);
 
+-- ----------------------------------------------------------------------------
+-- 9. profile_watch_activity (statistik total waktu tonton per profil - Fase 10)
+--    Idempotent per (user_id, profile_id, device_id, activity_date).
+--    Terpisah dari watch_activity agar streak tetap level akun.
+-- ----------------------------------------------------------------------------
+create table if not exists public.profile_watch_activity (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  profile_id text not null default 'default_user',
+  device_id text not null default 'default_device',
+  activity_date date not null,
+  watch_seconds integer not null default 0 check (watch_seconds >= 0),
+  client_updated_at_ms bigint not null default (extract(epoch from now()) * 1000)::bigint,
+  updated_at timestamptz not null default timezone('utc', now()),
+  primary key (user_id, profile_id, device_id, activity_date)
+);
+
+create index if not exists idx_profile_watch_activity_user_profile_date
+  on public.profile_watch_activity (user_id, profile_id, activity_date desc);
+
+create index if not exists idx_profile_watch_activity_user_updated
+  on public.profile_watch_activity (user_id, updated_at desc);
+
+drop trigger if exists trg_profile_watch_activity_updated_at on public.profile_watch_activity;
+create trigger trg_profile_watch_activity_updated_at
+  before update on public.profile_watch_activity
+  for each row execute function public.set_updated_at_now();
+
+alter table public.profile_watch_activity enable row level security;
+
+drop policy if exists "profile_watch_activity_select_own" on public.profile_watch_activity;
+create policy "profile_watch_activity_select_own" on public.profile_watch_activity
+  for select to authenticated using (auth.uid() = user_id);
+
+drop policy if exists "profile_watch_activity_insert_own" on public.profile_watch_activity;
+create policy "profile_watch_activity_insert_own" on public.profile_watch_activity
+  for insert to authenticated with check (auth.uid() = user_id);
+
+drop policy if exists "profile_watch_activity_update_own" on public.profile_watch_activity;
+create policy "profile_watch_activity_update_own" on public.profile_watch_activity
+  for update to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+drop policy if exists "profile_watch_activity_delete_own" on public.profile_watch_activity;
+create policy "profile_watch_activity_delete_own" on public.profile_watch_activity
+  for delete to authenticated using (auth.uid() = user_id);
+
+-- Default avatar profil mengikuti 15 avatar baru; data lama tetap dinormalkan klien.
+alter table if exists public.profiles
+  alter column avatar_id set default 'anime_1';
+
 -- ============================================================================
 -- RPC Functions (SECURITY INVOKER agar RLS tetap dipatuhi per pengguna)
 -- ============================================================================
@@ -622,17 +671,73 @@ begin
 end;
 $$;
 
+-- Merge idempotent total waktu tonton per profil (Fase 10):
+-- ambil nilai maksimum per (user_id, profile_id, device_id, activity_date),
+-- tolak tanggal di masa depan (+1 hari toleransi zona waktu), tetap patuh RLS.
+create or replace function public.merge_profile_watch_activity_batch(p_rows jsonb)
+returns void
+language plpgsql
+security invoker
+set search_path = public
+as $$
+#variable_conflict use_column
+declare
+  v_uid uuid := auth.uid();
+  v_row jsonb;
+  v_profile text;
+  v_device text;
+  v_date date;
+  v_seconds integer;
+  v_updated_ms bigint;
+begin
+  if v_uid is null then
+    raise exception 'Not authenticated';
+  end if;
+
+  if p_rows is null or jsonb_typeof(p_rows) <> 'array' then
+    return;
+  end if;
+
+  for v_row in select * from jsonb_array_elements(p_rows)
+  loop
+    v_profile := coalesce(nullif(trim(v_row->>'profile_id'), ''), 'default_user');
+    v_device := coalesce(nullif(trim(v_row->>'device_id'), ''), 'default_device');
+    v_date := (v_row->>'activity_date')::date;
+    v_seconds := greatest(coalesce((v_row->>'watch_seconds')::integer, 0), 0);
+    v_updated_ms := coalesce((v_row->>'client_updated_at_ms')::bigint, (extract(epoch from now()) * 1000)::bigint);
+
+    if v_date is null or v_date > (current_date + 1) then
+      continue;
+    end if;
+
+    insert into public.profile_watch_activity (
+      user_id, profile_id, device_id, activity_date, watch_seconds, client_updated_at_ms
+    )
+    values (
+      v_uid, v_profile, v_device, v_date, v_seconds, v_updated_ms
+    )
+    on conflict (user_id, profile_id, device_id, activity_date) do update set
+      watch_seconds = greatest(public.profile_watch_activity.watch_seconds, excluded.watch_seconds),
+      client_updated_at_ms = greatest(public.profile_watch_activity.client_updated_at_ms, excluded.client_updated_at_ms),
+      updated_at = timezone('utc', now());
+  end loop;
+end;
+$$;
+
 grant execute on function public.merge_user_settings(jsonb) to authenticated;
 grant execute on function public.upsert_playback_history_batch(jsonb) to authenticated;
 grant execute on function public.upsert_user_addons_batch(jsonb) to authenticated;
 grant execute on function public.pull_sync_bundle(timestamptz, timestamptz, timestamptz, timestamptz, boolean, boolean) to authenticated;
+grant execute on function public.merge_profile_watch_activity_batch(jsonb) to authenticated;
 ```
+
+> **Fase 10:** Jika proyek Supabase Anda sudah menjalankan SQL Fase 7–9, cukup jalankan file `supabase/migrations/004_profile_watch_activity.sql` di SQL Editor. File tersebut idempotent dan berisi tabel `profile_watch_activity`, index, trigger `updated_at`, RLS 4 policy, RPC `merge_profile_watch_activity_batch`, serta perubahan default `profiles.avatar_id` menjadi `anime_1`.
 
 ---
 
 ## 4. Verifikasi RLS
 
 Setelah menjalankan SQL di atas:
-1. Buka **Authentication → Policies** di Supabase Dashboard dan pastikan semua 8 tabel berstatus **RLS Enabled** dengan 4 policy (`select`, `insert`, `update`, `delete`) yang membatasi `auth.uid() = user_id`.
+1. Buka **Authentication → Policies** di Supabase Dashboard dan pastikan semua 9 tabel (termasuk `profile_watch_activity`) berstatus **RLS Enabled** dengan 4 policy (`select`, `insert`, `update`, `delete`) yang membatasi `auth.uid() = user_id`.
 2. Pastikan aplikasi Android hanya mengakses Supabase dengan `SUPABASE_ANON_KEY` (publishable/anon key) + JWT sesi pengguna.
 3. Jangan membuat bucket publik untuk avatar/gambar besar — biarkan avatar kustom tersimpan lokal atau gunakan URL gambar dari provider eksternal (TMDB).

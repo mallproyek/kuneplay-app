@@ -279,6 +279,95 @@ class PlaylistRepository private constructor(private val context: Context) {
         }
     }
 
+    /**
+     * Renames a user-created playlist (Fase 10). Rejects blank titles, system playlists, and duplicates.
+     * Updates `clientUpdatedAtMs` so the rename wins through Supabase sync.
+     */
+    fun renamePlaylist(playlistId: String, newTitle: String, syncToRemote: Boolean = true): Boolean {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.EDIT_PLAYLIST)) return false
+        val cleanTitle = newTitle.replace('+', ' ').trim()
+        if (cleanTitle.isBlank() || cleanTitle.length > 40) return false
+        val target = _rawPlaylists.value.firstOrNull { it.id == playlistId } ?: return false
+        if (target.isSystem || target.isDeleted) return false
+        if (_userPlaylists.value.any { it.id != playlistId && it.title.equals(cleanTitle, ignoreCase = true) }) {
+            return false
+        }
+        val now = System.currentTimeMillis()
+        val nextUpdatedAt = maxOf(now, target.clientUpdatedAtMs + 1L)
+
+        updatePlaylistsState { current ->
+            current.map {
+                if (it.id == playlistId) {
+                    it.copy(title = cleanTitle, clientUpdatedAtMs = nextUpdatedAt)
+                } else it
+            }
+        }
+        scope.launch {
+            try {
+                jsonStore.update { diskList ->
+                    diskList.map {
+                        if (it.id == playlistId) {
+                            it.copy(title = cleanTitle, clientUpdatedAtMs = nextUpdatedAt)
+                        } else it
+                    }
+                }
+                if (syncToRemote) {
+                    com.kuneplay.app.data.sync.MediaSyncManager.getInstance(context).notifyPlaylistsChanged()
+                }
+                com.kuneplay.app.data.sync.supabase.SupabaseSyncManager.getInstance(context).scheduleSync()
+            } catch (_: Exception) {}
+        }
+        return true
+    }
+
+    /**
+     * Moves a playlist item from [fromIndex] to [toIndex] (Fase 10 custom ordering,
+     * no folders/sub-groups). Updates `clientUpdatedAtMs` so order syncs to Supabase.
+     */
+    fun reorderPlaylistItems(
+        playlistId: String,
+        fromIndex: Int,
+        toIndex: Int,
+        syncToRemote: Boolean = true
+    ): Boolean {
+        if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.EDIT_PLAYLIST)) return false
+        val target = _rawPlaylists.value.firstOrNull { it.id == playlistId } ?: return false
+        if (target.isSystem || target.isDeleted) return false
+        val items = target.items
+        if (fromIndex !in items.indices || toIndex !in items.indices || fromIndex == toIndex) return false
+
+        val reordered = items.toMutableList().apply {
+            val moved = removeAt(fromIndex)
+            add(toIndex, moved)
+        }
+        val now = System.currentTimeMillis()
+        val nextUpdatedAt = maxOf(now, target.clientUpdatedAtMs + 1L)
+
+        updatePlaylistsState { current ->
+            current.map {
+                if (it.id == playlistId) {
+                    it.copy(items = reordered, clientUpdatedAtMs = nextUpdatedAt)
+                } else it
+            }
+        }
+        scope.launch {
+            try {
+                jsonStore.update { diskList ->
+                    diskList.map {
+                        if (it.id == playlistId) {
+                            it.copy(items = reordered, clientUpdatedAtMs = nextUpdatedAt)
+                        } else it
+                    }
+                }
+                if (syncToRemote) {
+                    com.kuneplay.app.data.sync.MediaSyncManager.getInstance(context).notifyPlaylistsChanged()
+                }
+                com.kuneplay.app.data.sync.supabase.SupabaseSyncManager.getInstance(context).scheduleSync()
+            } catch (_: Exception) {}
+        }
+        return true
+    }
+
     fun addItemToPlaylist(playlistId: String, item: PlaylistItem, syncToRemote: Boolean = true) {
         if (!com.kuneplay.app.data.auth.AuthAccessGate.requireAuthenticated(com.kuneplay.app.data.auth.ProtectedAction.EDIT_PLAYLIST)) return
         val now = System.currentTimeMillis()

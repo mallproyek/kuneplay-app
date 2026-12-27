@@ -12,10 +12,12 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,13 +31,18 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -56,11 +63,14 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kuneplay.app.R
 import com.kuneplay.app.ui.components.AnchoredInWindowGlassPopup
 import coil3.compose.AsyncImage
 import com.kuneplay.app.data.local.PlaybackHistoryEntity
@@ -71,7 +81,9 @@ import com.kuneplay.app.ui.components.EuthopiarStickyHeaderBar
 import com.kuneplay.app.ui.icons.LucideIcons
 import com.kuneplay.app.ui.library.LibraryColors
 import com.kuneplay.app.ui.library.LibraryTypography
+import com.kuneplay.app.ui.library.components.CreatePlaylistDialog
 import com.kuneplay.app.ui.library.components.LibraryGlassBackButton
+import com.kuneplay.app.ui.library.components.LibraryGlassDropdown
 import com.kuneplay.app.ui.library.components.LibraryGlassIconTile
 import com.kuneplay.app.ui.library.components.LibraryGlassOverflowButton
 import com.kuneplay.app.ui.library.components.LibraryGlassPill
@@ -118,6 +130,9 @@ fun PlaylistDetailView(
     onPlayItem: (PlaylistItem, PlaybackHistoryEntity?) -> Unit,
     onDeletePlaylist: ((String) -> Unit)? = null,
     onRemoveItem: ((String) -> Unit)? = null,
+    onRenamePlaylist: ((String, String) -> Unit)? = null,
+    onReorderItem: ((String, Int, Int) -> Unit)? = null,
+    existingPlaylists: List<Playlist> = emptyList(),
     modifier: Modifier = Modifier,
     hazeState: HazeState? = null,
     liquidBackdropController: LiquidBackdropController? = null
@@ -125,17 +140,21 @@ fun PlaylistDetailView(
     BackHandler(onBack = onBack)
 
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showRenameDialog by remember { mutableStateOf(false) }
     var itemToRemove by remember { mutableStateOf<PlaylistItem?>(null) }
     var showOverflowMenu by remember { mutableStateOf(false) }
+    var itemFilter by remember(playlist.id) { mutableStateOf(PlaylistItemFilter.ALL) }
+    var itemSort by remember(playlist.id) { mutableStateOf(PlaylistItemSort.CUSTOM) }
+    var showSortMenu by remember { mutableStateOf(false) }
     val revealedKeys = remember(playlist.id) { mutableSetOf<Any>() }
 
     if (showDeleteConfirm) {
         EuthopiarGlassDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = "Delete Playlist?",
-            message = "Are you sure you want to delete \"${sanitizeTitle(playlist.title)}\"? This action cannot be undone.",
-            confirmText = "Delete",
-            dismissText = "Cancel",
+            title = stringResource(R.string.library_delete_playlist_title),
+            message = stringResource(R.string.library_delete_playlist_message, sanitizeTitle(playlist.title)),
+            confirmText = stringResource(R.string.library_action_delete),
+            dismissText = stringResource(R.string.action_cancel),
             icon = Icons.Outlined.DeleteOutline,
             isDestructive = true,
             hazeState = hazeState,
@@ -148,14 +167,28 @@ fun PlaylistDetailView(
         )
     }
 
+    if (showRenameDialog && !playlist.isSystem && onRenamePlaylist != null) {
+        CreatePlaylistDialog(
+            onDismiss = { showRenameDialog = false },
+            onConfirm = { newTitle ->
+                showRenameDialog = false
+                onRenamePlaylist(playlist.id, newTitle)
+            },
+            existingPlaylists = existingPlaylists.filter { it.id != playlist.id && !it.isSystem },
+            hazeState = hazeState,
+            initialTitle = sanitizeTitle(playlist.title),
+            isRename = true
+        )
+    }
+
     if (itemToRemove != null) {
         val targetItem = itemToRemove!!
         EuthopiarGlassDialog(
             onDismissRequest = { itemToRemove = null },
-            title = "Remove from Playlist?",
-            message = "Remove \"${sanitizeTitle(targetItem.title)}\" from this playlist?",
-            confirmText = "Remove",
-            dismissText = "Cancel",
+            title = stringResource(R.string.library_playlist_remove_item_title),
+            message = stringResource(R.string.library_playlist_remove_item_message, sanitizeTitle(targetItem.title)),
+            confirmText = stringResource(R.string.library_action_remove),
+            dismissText = stringResource(R.string.action_cancel),
             icon = Icons.Outlined.DeleteOutline,
             isDestructive = true,
             hazeState = hazeState,
@@ -192,14 +225,26 @@ fun PlaylistDetailView(
         totalMinutes
     }
 
-    val formattedRemainingTime = remember(totalRemainingMinutes) {
-        if (totalRemainingMinutes >= 60) {
-            val h = totalRemainingMinutes / 60
-            val m = totalRemainingMinutes % 60
-            if (m > 0) "${h}h ${m}m left" else "${h}h left"
-        } else {
-            "${totalRemainingMinutes}m left"
-        }
+    val remainingHours = totalRemainingMinutes / 60
+    val remainingMinutes = totalRemainingMinutes % 60
+    val formattedRemainingTime = when {
+        totalRemainingMinutes >= 60 && remainingMinutes > 0 -> stringResource(
+            R.string.library_playlist_time_left_hm,
+            remainingHours,
+            remainingMinutes
+        )
+        totalRemainingMinutes >= 60 -> stringResource(
+            R.string.library_playlist_time_left_h,
+            remainingHours
+        )
+        else -> stringResource(
+            R.string.library_playlist_time_left_m,
+            totalRemainingMinutes
+        )
+    }
+
+    val visibleItems = remember(playlist.items, historyMap, itemFilter, itemSort) {
+        filterAndSortPlaylistItems(playlist.items, historyMap, itemFilter, itemSort)
     }
 
     val isAmoled = LocalAmoledMode.current
@@ -306,7 +351,11 @@ fun PlaylistDetailView(
 
                         Spacer(modifier = Modifier.height(Dimens.spacing8))
 
-                        val countText = "${playlist.items.size} title${if (playlist.items.size != 1) "s" else ""}"
+                        val countText = if (playlist.items.size == 1) {
+                            stringResource(R.string.library_titles_one)
+                        } else {
+                            stringResource(R.string.library_titles_many, playlist.items.size)
+                        }
                         val metaLine = if (playlist.items.isNotEmpty()) "$countText · $formattedRemainingTime" else countText
                         Text(
                             text = metaLine,
@@ -323,7 +372,10 @@ fun PlaylistDetailView(
                                     historyMap[item.mediaId]?.isCompleted == true
                                 }
                             }
-                            val resumePillLabel = if (allCompleted) "Replay all" else "Resume all"
+                            val resumePillLabel = stringResource(
+                                if (allCompleted) R.string.library_playlist_replay_all
+                                else R.string.library_playlist_resume_all
+                            )
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -339,7 +391,7 @@ fun PlaylistDetailView(
                                 )
 
                                 LibraryGlassPill(
-                                    text = "Download all",
+                                    text = stringResource(R.string.library_playlist_download_all),
                                     icon = Icons.Outlined.Download,
                                     isPrimary = false,
                                     onClick = onDownloadAll,
@@ -350,6 +402,112 @@ fun PlaylistDetailView(
 
                         Spacer(modifier = Modifier.height(Dimens.spacing16))
                         LibraryHairlineDivider()
+                    }
+                }
+            }
+
+            // 2b. Filter & sort controls (simple flat grouping, no folders)
+            if (playlist.items.isNotEmpty()) {
+                item(key = "playlist_controls") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .adaptiveHorizontalSafePadding(),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .widthIn(max = Dimens.maxWideContentWidth)
+                                .fillMaxWidth()
+                                .padding(horizontal = windowDimensions.horizontalMargin)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                PlaylistItemFilter.entries.forEach { filterOption ->
+                                    val selected = itemFilter == filterOption
+                                    Box(
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                                            .pressable(
+                                                scaleDown = EuthopiarMotionTokens.PressScaleCompact,
+                                                role = Role.Tab,
+                                                onClick = { itemFilter = filterOption }
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .then(
+                                                    if (selected) {
+                                                        Modifier.background(Color.White)
+                                                    } else {
+                                                        Modifier
+                                                            .background(EuthopiarColors.SurfaceSubtle)
+                                                            .border(
+                                                                EuthopiarGlassTokens.HairlineWidth,
+                                                                EuthopiarGlassTokens.HairlineBorder,
+                                                                CircleShape
+                                                            )
+                                                    }
+                                                )
+                                                .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing8),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = stringResource(filterOption.labelRes),
+                                                style = LibraryTypography.metadata11.copy(
+                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                                    color = if (selected) EuthopiarColors.TextDark else EuthopiarColors.TextWhite72
+                                                ),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(Dimens.spacing8))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val sortPairs = PlaylistItemSort.entries.map { it to stringResource(it.labelRes) }
+                                val selectedSortLabel = sortPairs.firstOrNull { it.first == itemSort }?.second
+                                    ?: stringResource(itemSort.labelRes)
+                                LibraryGlassDropdown(
+                                    selectedLabel = selectedSortLabel,
+                                    options = sortPairs.map { it.second },
+                                    onSelect = { label ->
+                                        sortPairs.firstOrNull { it.second == label }?.first?.let { itemSort = it }
+                                    },
+                                    isExpanded = showSortMenu,
+                                    onToggleExpand = { showSortMenu = !showSortMenu },
+                                    onDismiss = { showSortMenu = false },
+                                    hazeState = null
+                                )
+
+                                Text(
+                                    text = stringResource(
+                                        R.string.library_playlist_showing_count,
+                                        visibleItems.size,
+                                        playlist.items.size
+                                    ),
+                                    style = LibraryTypography.metadata11.tabularNumbers(),
+                                    color = EuthopiarColors.TextWhite54,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -373,25 +531,48 @@ fun PlaylistDetailView(
                         )
                         Spacer(modifier = Modifier.height(Dimens.spacing16))
                         Text(
-                            text = "This playlist is empty",
+                            text = stringResource(R.string.library_playlist_empty_title),
                             style = LibraryTypography.title15,
                             color = LibraryColors.TextWhite
                         )
                         Spacer(modifier = Modifier.height(Dimens.spacing8))
                         Text(
-                            text = "Add movies or series from any details screen.",
+                            text = stringResource(R.string.library_playlist_empty_subtitle),
                             style = LibraryTypography.metadata11,
                             color = EuthopiarColors.TextWhite54,
                             textAlign = TextAlign.Center
                         )
                     }
                 }
+            } else if (visibleItems.isEmpty()) {
+                item(key = "playlist_filtered_empty_state") {
+                    Text(
+                        text = stringResource(R.string.library_playlist_filter_empty),
+                        style = LibraryTypography.metadata11,
+                        color = EuthopiarColors.TextWhite54,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = Dimens.spacing48, horizontal = Dimens.spacing24)
+                    )
+                }
             } else {
                 itemsIndexed(
-                    items = playlist.items,
+                    items = visibleItems,
                     key = { _, item -> "detail_item_${item.uniqueKey}" }
                 ) { index, item ->
                     val history = historyMap[item.mediaId]
+                    val rawIndex = playlist.items.indexOfFirst { it.uniqueKey == item.uniqueKey }
+                    val canReorder = !playlist.isSystem &&
+                        itemSort == PlaylistItemSort.CUSTOM &&
+                        itemFilter == PlaylistItemFilter.ALL &&
+                        onReorderItem != null &&
+                        rawIndex >= 0
+                    val canMoveUp = canReorder && rawIndex > 0
+                    val canMoveDown = canReorder && rawIndex < playlist.items.lastIndex
+                    val showRowActions = !playlist.isSystem && (
+                        canReorder || onRemoveItem != null
+                    )
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -410,6 +591,22 @@ fun PlaylistDetailView(
                                 revealedKeys = revealedKeys,
                                 onClick = { onPlayItem(item, history) },
                                 onLongClick = if (!playlist.isSystem && onRemoveItem != null) {
+                                    { itemToRemove = item }
+                                } else null,
+                                showRowActions = showRowActions,
+                                canMoveUp = canMoveUp,
+                                canMoveDown = canMoveDown,
+                                onMoveUp = {
+                                    if (canMoveUp) {
+                                        onReorderItem?.invoke(playlist.id, rawIndex, rawIndex - 1)
+                                    }
+                                },
+                                onMoveDown = {
+                                    if (canMoveDown) {
+                                        onReorderItem?.invoke(playlist.id, rawIndex, rawIndex + 1)
+                                    }
+                                },
+                                onRequestRemove = if (!playlist.isSystem && onRemoveItem != null) {
                                     { itemToRemove = item }
                                 } else null
                             )
@@ -464,7 +661,10 @@ fun PlaylistDetailView(
                     }
                 }
 
-                if (!playlist.isSystem && onDeletePlaylist != null) {
+                val hasOverflowActions = !playlist.isSystem && (
+                    onRenamePlaylist != null || onDeletePlaylist != null
+                )
+                if (hasOverflowActions) {
                     var overflowBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
                     Box(modifier = Modifier.onGloballyPositioned { overflowBounds = it.boundsInRoot() }) {
                         LibraryGlassOverflowButton(
@@ -482,7 +682,7 @@ fun PlaylistDetailView(
                             verticalOffsetPx = with(density) { Dimens.minTouchTarget.roundToPx() },
                             onDismissRequest = { showOverflowMenu = false }
                         ) { inWindowHaze ->
-                            Row(
+                            Column(
                                 modifier = Modifier
                                     .widthIn(min = 180.dp)
                                     .euthopiarGlassCard(
@@ -491,32 +691,71 @@ fun PlaylistDetailView(
                                         isAmoled = isAmoled,
                                         useSpecularBrush = true
                                     )
-                                    .pressable(
-                                        scaleDown = 0.98f,
-                                        role = Role.Button,
-                                        onClickLabel = "Delete playlist",
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            showDeleteConfirm = true
-                                        }
-                                    )
-                                    .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.DeleteOutline,
-                                    contentDescription = null,
-                                    tint = EuthopiarColors.DestructiveText,
-                                    modifier = Modifier.size(Dimens.iconM)
-                                )
-                                Text(
-                                    text = "Delete playlist",
-                                    style = LibraryTypography.metadata11.copy(
-                                        fontSize = 13.sp,
-                                        color = EuthopiarColors.DestructiveText
-                                    )
-                                )
+                                if (onRenamePlaylist != null) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .pressable(
+                                                scaleDown = 0.98f,
+                                                role = Role.Button,
+                                                onClickLabel = stringResource(R.string.library_playlist_action_rename),
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    showRenameDialog = true
+                                                }
+                                            )
+                                            .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Edit,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(Dimens.iconM)
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.library_playlist_action_rename),
+                                            style = LibraryTypography.metadata11.copy(
+                                                fontSize = 13.sp,
+                                                color = Color.White
+                                            )
+                                        )
+                                    }
+                                }
+                                if (onDeletePlaylist != null) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .pressable(
+                                                scaleDown = 0.98f,
+                                                role = Role.Button,
+                                                onClickLabel = stringResource(R.string.library_playlist_action_delete),
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    showDeleteConfirm = true
+                                                }
+                                            )
+                                            .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.DeleteOutline,
+                                            contentDescription = null,
+                                            tint = EuthopiarColors.DestructiveText,
+                                            modifier = Modifier.size(Dimens.iconM)
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.library_playlist_action_delete),
+                                            style = LibraryTypography.metadata11.copy(
+                                                fontSize = 13.sp,
+                                                color = EuthopiarColors.DestructiveText
+                                            )
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -538,7 +777,13 @@ private fun StaggeredPlaylistRow(
     history: PlaybackHistoryEntity?,
     revealedKeys: MutableSet<Any>,
     onLongClick: (() -> Unit)? = null,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    showRowActions: Boolean = false,
+    canMoveUp: Boolean = false,
+    canMoveDown: Boolean = false,
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
+    onRequestRemove: (() -> Unit)? = null
 ) {
     val defaultDurationMs = if (item.isTvSeries) 50L * 60000L else ((item.durationMinutes?.toLong() ?: 110L) * 60000L)
     val effectiveDurationMs = if (history != null && history.durationMs > 0L) history.durationMs else defaultDurationMs
@@ -552,23 +797,27 @@ private fun StaggeredPlaylistRow(
     val remainingString = if (history != null && !history.isCompleted) {
         val remMs = (effectiveDurationMs - history.currentPositionMs).coerceAtLeast(0L)
         val remM = (remMs / 60000).toInt().coerceAtLeast(1)
-        if (hasProgress) "${remM}m left" else "${remM}m"
+        if (hasProgress) {
+            stringResource(R.string.library_playlist_minutes_left_short, remM)
+        } else {
+            stringResource(R.string.library_playlist_minutes_short, remM)
+        }
     } else if (history?.isCompleted == true) {
-        "Finished"
+        stringResource(R.string.library_playlist_status_finished)
     } else {
         val fullM = if (item.isTvSeries) 50 else (item.durationMinutes ?: 110)
-        "${fullM}m"
+        stringResource(R.string.library_playlist_minutes_short, fullM)
     }
 
     val sublineText = when {
         hasProgress && item.isTvSeries -> {
             val s = history?.seasonNumber ?: 1
             val e = history?.episodeNumber ?: 1
-            "Continue · S$s E$e"
+            stringResource(R.string.library_playlist_status_continue_episode, s, e)
         }
-        hasProgress -> "Continue"
-        history?.isCompleted == true -> "Completed"
-        else -> "Not started"
+        hasProgress -> stringResource(R.string.library_playlist_status_continue)
+        history?.isCompleted == true -> stringResource(R.string.library_playlist_status_completed)
+        else -> stringResource(R.string.library_playlist_status_not_started)
     }
 
     Column(
@@ -642,12 +891,66 @@ private fun StaggeredPlaylistRow(
 
             Spacer(modifier = Modifier.width(Dimens.spacing12))
 
-            Text(
-                text = remainingString,
-                style = LibraryTypography.metadata11.tabularNumbers(),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = remainingString,
+                    style = LibraryTypography.metadata11.tabularNumbers(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                if (showRowActions) {
+                    var showItemMenu by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(
+                            onClick = { showItemMenu = true },
+                            modifier = Modifier.size(Dimens.minTouchTarget)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.MoreVert,
+                                contentDescription = stringResource(R.string.library_playlist_more_actions),
+                                tint = EuthopiarColors.TextWhite72,
+                                modifier = Modifier.size(Dimens.iconM)
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showItemMenu,
+                            onDismissRequest = { showItemMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.library_playlist_action_move_up)) },
+                                enabled = canMoveUp,
+                                onClick = {
+                                    showItemMenu = false
+                                    onMoveUp?.invoke()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.library_playlist_action_move_down)) },
+                                enabled = canMoveDown,
+                                onClick = {
+                                    showItemMenu = false
+                                    onMoveDown?.invoke()
+                                }
+                            )
+                            if (onRequestRemove != null) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = stringResource(R.string.library_playlist_action_remove),
+                                            color = EuthopiarColors.DestructiveText
+                                        )
+                                    },
+                                    onClick = {
+                                        showItemMenu = false
+                                        onRequestRemove()
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         LibraryHairlineDivider(

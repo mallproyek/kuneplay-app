@@ -958,21 +958,120 @@
     <string name="catalog_addon_top_series">Serial Rating Tertinggi</string>
     <string name="catalog_addon_popular_anime">Anime Populer</string>
     <!-- End Home Screen Catalog & Widget Localization -->
-    <string name="app_name" translatable="false">Kuneplay</string>
     <string name="tmdb_logo_cd">Logo TMDB</string>
     <string name="tmdb_attribution_notice">Produk ini memakai TMDB API tetapi tidak didukung atau disertifikasi oleh TMDB.</string>
 
     <!-- Fase 9: Streak Menonton -->
-    <string name="streak_days_consecutive" translatable="false">%1$d hari berturut-turut</string>
-    <string name="streak_start_prompt" translatable="false">Tonton %1$d menit hari ini untuk mulai streak</string>
-    <string name="streak_progress_label" translatable="false">%1$d dari %2$d menit</string>
-    <string name="streak_progress_done" translatable="false">%1$d dari %2$d menit • Tercapai</string>
-    <string name="streak_longest_label" translatable="false">Terpanjang: %1$d hari</string>
-    <string name="streak_guest_cta" translatable="false">Masuk untuk mulai streak</string>
-    <string name="streak_header_cd_active" translatable="false">Streak hari ini tercapai</string>
-    <string name="streak_header_cd_inactive" translatable="false">Streak menonton hari ini</string>
-    <string name="streak_profile_title" translatable="false">Streak Menonton</string>
-    <string name="streak_profile_current" translatable="false">Streak saat ini</string>
-    <string name="streak_profile_longest" translatable="false">Streak terpanjang</string>
-    <string name="streak_profile_days_value" translatable="false">%1$d hari</string>
+
+    <!-- Fase 10: Profil, Playlist, Watchlist, Pengaturan -->
+    <string name="library_filter_watching">Sedang ditonton</string>
+    <string name="library_filter_to_be_watched">Akan ditonton</string>
+    <string name="library_empty_watching_title">Belum ada judul yang sedang ditonton</string>
+    <string name="library_empty_watching_subtitle">Judul yang sedang Anda tonton akan muncul di sini.</string>
+    <string name="library_empty_to_be_watched_title">Belum ada yang akan ditonton</string>
+    <string name="library_empty_to_be_watched_subtitle">Judul yang ditandai Akan ditonton akan muncul di sini.</string>
+    <string name="library_playlist_action_delete">Hapus daftar</string>
+    <string name="library_playlist_action_move_down">Pindah ke bawah</string>
+    <string name="library_playlist_action_move_up">Pindah ke atas</string>
+    <string name="library_playlist_action_remove">Buang dari daftar</string>
+    <string name="library_playlist_action_rename">Ubah nama daftar</string>
+    <string name="library_playlist_download_all">Unduh semua</string>
+    <string name="library_playlist_empty_subtitle">Tambahkan film atau serial dari halaman detail mana pun.</string>
+    <string name="library_playlist_empty_title">Daftar ini masih kosong</string>
+    <string name="library_playlist_filter_all">Semua</string>
+    <string name="library_playlist_filter_completed">Selesai</string>
+    <string name="library_playlist_filter_empty">Tidak ada judul yang cocok dengan filter ini.</string>
+    <string name="library_playlist_filter_movies">Film</string>
+    <string name="library_playlist_filter_series">Serial</string>
+    <string name="library_playlist_filter_unfinished">Belum selesai</string>
+    <string name="library_playlist_minutes_left_short">%1$d mnt tersisa</string>
+    <string name="library_playlist_minutes_short">%1$d mnt</string>
+    <string name="library_playlist_more_actions">Tindakan lainnya</string>
+    <string name="library_playlist_name_duplicate">Anda sudah memiliki daftar dengan nama tersebut</string>
+    <string name="library_playlist_name_hint">Nama daftar</string>
+    <string name="library_playlist_name_required">Masukkan nama</string>
+    <string name="library_playlist_remove_item_message">Buang \"%1$s\" dari daftar ini?</string>
+    <string name="library_playlist_remove_item_title">Buang dari daftar?</string>
+    <string name="library_playlist_rename_confirm">Ubah nama</string>
+    <string name="library_playlist_rename_failed">Gagal mengubah nama daftar</string>
+    <string name="library_playlist_renamed">Daftar diubah namanya menjadi \"%1$s\"</string>
+    <string name="library_playlist_replay_all">Putar ulang semua</string>
+    <string name="library_playlist_resume_all">Lanjutkan semua</string>
+    <string name="library_playlist_showing_count">%1$d dari %2$d</string>
+    <string name="library_playlist_sort_custom">Urutan daftar</string>
+    <string name="library_playlist_sort_title">Judul</string>
+    <string name="library_playlist_sort_year">Tahun (terbaru)</string>
+    <string name="library_playlist_status_completed">Selesai</string>
+    <string name="library_playlist_status_continue">Lanjutkan</string>
+    <string name="library_playlist_status_continue_episode">Lanjutkan · S%1$d E%2$d</string>
+    <string name="library_playlist_status_finished">Selesai</string>
+    <string name="library_playlist_status_not_started">Belum dimulai</string>
+    <string name="library_playlist_time_left_h">%1$d jam tersisa</string>
+    <string name="library_playlist_time_left_hm">%1$d jam %2$d mnt tersisa</string>
+    <string name="library_playlist_time_left_m">%1$d mnt tersisa</string>
+    <string name="profile_stats_duration_hm">%1$d jam %2$d mnt</string>
+    <string name="profile_stats_duration_m">%1$d mnt</string>
+    <string name="profile_stats_episodes">Episode</string>
+    <string name="profile_stats_movies">Film</string>
+    <string name="profile_stats_title">Statistik menonton</string>
+    <string name="profile_stats_total_watch">Waktu menonton</string>
+    <string name="settings_assistant_phase_note">Pengaturan asisten akan tersedia di Fase 12.</string>
+    <string name="settings_assistant_row_history_subtitle">Kelola apa yang diingat Kai dan Yura</string>
+    <string name="settings_assistant_row_history_title">Riwayat percakapan</string>
+    <string name="settings_assistant_row_language_subtitle">Pilih bahasa respons asisten</string>
+    <string name="settings_assistant_row_language_title">Bahasa asisten</string>
+    <string name="settings_assistant_row_voice_subtitle">Pilih suara dan gaya bicara</string>
+    <string name="settings_assistant_row_voice_title">Suara</string>
+    <string name="settings_assistant_section_preferences">Preferensi asisten</string>
+    <string name="settings_cat_appearance_desc">Tema, ukuran kartu, dan gaya visual</string>
+    <string name="settings_cat_appearance_title">Tampilan</string>
+    <string name="settings_cat_assistant_desc">Suara, bahasa, dan memori Kai dan Yura</string>
+    <string name="settings_cat_assistant_title">Asisten Kai &amp; Yura</string>
+    <string name="settings_cat_downloads_desc">Kualitas unduhan, penyimpanan, dan batas offline</string>
+    <string name="settings_cat_downloads_title">Unduhan</string>
+    <string name="settings_cat_language_desc">Bahasa aplikasi dan format regional</string>
+    <string name="settings_cat_language_title">Bahasa</string>
+    <string name="settings_cat_notifications_desc">Pilih notifikasi yang ingin Anda terima</string>
+    <string name="settings_cat_notifications_title">Notifikasi</string>
+    <string name="settings_cat_playback_desc">Kualitas, subtitle, lewati otomatis, dan buffering</string>
+    <string name="settings_cat_playback_title">Pemutaran</string>
+    <string name="settings_cat_privacy_desc">Jaminan privasi dan sinkronisasi berbasis lokal</string>
+    <string name="settings_cat_privacy_title">Privasi</string>
+    <string name="settings_cat_storage_desc">Cache, unduhan, dan cadangan</string>
+    <string name="settings_cat_storage_title">Penyimpanan &amp; cache</string>
+    <string name="settings_language_current_value">Bahasa Indonesia</string>
+    <string name="settings_language_only_note">Kuneplay saat ini hanya tersedia dalam Bahasa Indonesia.</string>
+    <string name="settings_language_section_current">Bahasa saat ini</string>
+    <string name="settings_notifications_phase_note">Kontrol notifikasi akan tersedia di Fase 11.</string>
+    <string name="settings_notifications_row_account_subtitle">Peringatan akun, keamanan, dan sinkronisasi</string>
+    <string name="settings_notifications_row_account_title">Akun</string>
+    <string name="settings_notifications_row_assistant_subtitle">Pengingat dan pembaruan Kai dan Yura</string>
+    <string name="settings_notifications_row_assistant_title">Asisten Kai &amp; Yura</string>
+    <string name="settings_notifications_row_content_subtitle">Musim, episode, dan rilis baru</string>
+    <string name="settings_notifications_row_content_title">Konten baru</string>
+    <string name="settings_notifications_row_recommendations_subtitle">Pilihan personal berdasarkan aktivitas Anda</string>
+    <string name="settings_notifications_row_recommendations_title">Rekomendasi</string>
+    <string name="settings_notifications_row_streak_subtitle">Pengingat untuk menjaga streak menonton</string>
+    <string name="settings_notifications_row_streak_title">Streak menonton</string>
+    <string name="settings_notifications_row_system_subtitle">Pembaruan aplikasi, pemeliharaan, dan peringatan penting</string>
+    <string name="settings_notifications_row_system_title">Sistem</string>
+    <string name="settings_notifications_section_categories">Kategori notifikasi</string>
+    <string name="settings_page_assistant_subtitle">Suara, bahasa, dan memori untuk Kai dan Yura</string>
+    <string name="settings_page_assistant_title">Asisten Kai &amp; Yura</string>
+    <string name="settings_page_downloads_subtitle">Kualitas unduhan, penyimpanan, dan batas offline</string>
+    <string name="settings_page_downloads_title">Unduhan</string>
+    <string name="settings_page_language_subtitle">Bahasa aplikasi dan format regional</string>
+    <string name="settings_page_language_title">Bahasa</string>
+    <string name="settings_page_notifications_subtitle">Pilih notifikasi yang ingin Anda terima</string>
+    <string name="settings_page_notifications_title">Notifikasi</string>
+    <string name="settings_page_privacy_subtitle">Jaminan privasi dan sinkronisasi berbasis lokal</string>
+    <string name="settings_page_privacy_title">Privasi</string>
+    <string name="settings_privacy_note">Riwayat tonton, koleksi, dan preferensi Anda tetap di perangkat ini kecuali Anda masuk untuk sinkronisasi.</string>
+    <string name="settings_privacy_row_local_subtitle">Data pribadi Anda disimpan di perangkat ini terlebih dahulu</string>
+    <string name="settings_privacy_row_local_title">Penyimpanan lokal terlebih dahulu</string>
+    <string name="settings_privacy_row_sync_subtitle">Sinkronisasi cloud hanya berjalan setelah Anda masuk</string>
+    <string name="settings_privacy_row_sync_title">Sinkronisasi akun opsional</string>
+    <string name="settings_privacy_row_tracking_subtitle">Tanpa analitik pihak ketiga atau pelacakan iklan</string>
+    <string name="settings_privacy_row_tracking_title">Tanpa pelacakan</string>
+    <string name="settings_privacy_section_guarantees">Jaminan privasi</string>
 </resources>

@@ -187,4 +187,24 @@ class LibraryUndoRestorationTest {
         assertEquals(1, watchlistDao.countWatchlist(testMediaId, "default_user"))
         assertFalse(prefRepo.favoriteMediaIds.first().contains(testMediaId))
     }
+
+    @Test
+    fun testSelectFilterWatchingAndToBeWatchedStayInSavedSection() = runBlocking {
+        val viewModel = LibraryViewModel(context)
+        viewModel.selectSection(LibrarySection.PLAYLIST)
+        assertEquals(LibrarySection.PLAYLIST, viewModel.selectedSection.value)
+
+        viewModel.selectFilter(LibraryFilter.WATCHING)
+        assertEquals(LibraryFilter.WATCHING, viewModel.selectedFilter.value)
+        assertEquals(LibrarySection.SAVED, viewModel.selectedSection.value)
+
+        viewModel.selectSection(LibrarySection.PLAYLIST)
+        viewModel.selectFilter(LibraryFilter.TO_BE_WATCHED)
+        assertEquals(LibraryFilter.TO_BE_WATCHED, viewModel.selectedFilter.value)
+        assertEquals(LibrarySection.SAVED, viewModel.selectedSection.value)
+
+        // Both filters remain valid when switching back to the Saved section
+        viewModel.selectSection(LibrarySection.SAVED)
+        assertEquals(LibraryFilter.TO_BE_WATCHED, viewModel.selectedFilter.value)
+    }
 }

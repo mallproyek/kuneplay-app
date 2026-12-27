@@ -26,34 +26,65 @@ enum class ProfileType(val displayName: String, val description: String) {
 }
 
 /**
- * Avatar preset definition for 4-column 2-row avatar selector.
+ * Avatar preset definition for the 15-avatar profile selector
+ * (5 anime, 5 donghua, 5 film).
  */
 data class ProfileAvatarPreset(
     val id: String,
     val label: String,
-    val assetPath: String = "profiles/$id.webp",
+    val assetPath: String = "profiles/asset_avatar_$id.webp",
     val drawableRes: Int = R.drawable.avatar_retro_cinephile,
 )
 
-const val DEFAULT_AVATAR_ID = "default1"
+const val DEFAULT_AVATAR_ASSET_PATH = "profiles/asset_avatar_anime_1.webp"
+const val DEFAULT_AVATAR_ID = "anime_1"
 
 val defaultAvatarPresets = listOf(
-    ProfileAvatarPreset("default1", "Default 1"),
-    ProfileAvatarPreset("default2", "Default 2"),
-    ProfileAvatarPreset("default3", "Default 3"),
-    ProfileAvatarPreset("default4", "Default 4"),
-    ProfileAvatarPreset("default5", "Default 5"),
-    ProfileAvatarPreset("default6", "Default 6"),
-    ProfileAvatarPreset("default7", "Default 7"),
-    ProfileAvatarPreset("default8", "Default 8"),
+    ProfileAvatarPreset("anime_1", "Anime 1", "profiles/asset_avatar_anime_1.webp"),
+    ProfileAvatarPreset("anime_2", "Anime 2", "profiles/asset_avatar_anime_2.webp"),
+    ProfileAvatarPreset("anime_3", "Anime 3", "profiles/asset_avatar_anime_3.webp"),
+    ProfileAvatarPreset("anime_4", "Anime 4", "profiles/asset_avatar_anime_4.webp"),
+    ProfileAvatarPreset("anime_5", "Anime 5", "profiles/asset_avatar_anime_5.webp"),
+    ProfileAvatarPreset("donghua_1", "Donghua 1", "profiles/asset_avatar_donghua_1.webp"),
+    ProfileAvatarPreset("donghua_2", "Donghua 2", "profiles/asset_avatar_donghua_2.webp"),
+    ProfileAvatarPreset("donghua_3", "Donghua 3", "profiles/asset_avatar_donghua_3.webp"),
+    ProfileAvatarPreset("donghua_4", "Donghua 4", "profiles/asset_avatar_donghua_4.webp"),
+    ProfileAvatarPreset("donghua_5", "Donghua 5", "profiles/asset_avatar_donghua_5.webp"),
+    ProfileAvatarPreset("film_1", "Film 1", "profiles/asset_avatar_film_1.webp"),
+    ProfileAvatarPreset("film_2", "Film 2", "profiles/asset_avatar_film_2.webp"),
+    ProfileAvatarPreset("film_3", "Film 3", "profiles/asset_avatar_film_3.webp"),
+    ProfileAvatarPreset("film_4", "Film 4", "profiles/asset_avatar_film_4.webp"),
+    ProfileAvatarPreset("film_5", "Film 5", "profiles/asset_avatar_film_5.webp"),
 )
 
 private val VALID_DEFAULT_AVATAR_IDS = defaultAvatarPresets.map { it.id }.toSet()
 
+private val LEGACY_AVATAR_FILE_ALIASES = mapOf(
+    "asset_avatar_donghua_1" to "donghua_1",
+    "asset_avatar_donghua_2" to "donghua_2",
+    "asset_avatar_donghua_3" to "donghua_3",
+    "asset_avatar_donghua_4" to "donghua_4",
+    "asset_avatar_donghua_5" to "donghua_5",
+    // Typo present in the original avatar asset zip.
+    "asset_avatat_donghua_5" to "donghua_5",
+    "asset_avatar_anime_1" to "anime_1",
+    "asset_avatar_anime_2" to "anime_2",
+    "asset_avatar_anime_3" to "anime_3",
+    "asset_avatar_anime_4" to "anime_4",
+    "asset_avatar_anime_5" to "anime_5",
+    "asset_avatar_film_1" to "film_1",
+    "asset_avatar_film_2" to "film_2",
+    "asset_avatar_film_3" to "film_3",
+    "asset_avatar_film_4" to "film_4",
+    "asset_avatar_film_5" to "film_5",
+)
+
 /**
- * Normalizes a profile avatar ID onto the current `default1..default8` asset set.
+ * Normalizes a profile avatar ID onto the current 15-preset asset set
+ * (`anime_1..5`, `donghua_1..5`, `film_1..5`).
  * Preserves custom user photos (`custom:`, `file://`, `content://`, `/`) and Creator Gift avatars (`gift:`).
- * Switches removed previous default presets (`avatar_1..avatar_8`, legacy names, blank/unknown) cleanly to `default1`.
+ * Falls back old/unknown default IDs (`default1..default8`, `avatar_1..avatar_8`, legacy names, blank)
+ * safely to [DEFAULT_AVATAR_ID].
  */
 fun normalizeProfileAvatarId(rawId: String?): String {
     val trimmed = rawId?.trim().orEmpty()
@@ -66,8 +97,23 @@ fun normalizeProfileAvatarId(rawId: String?): String {
     ) {
         return trimmed
     }
-    val lower = trimmed.removeSuffix(".png").removeSuffix(".webp").lowercase()
-    return if (lower in VALID_DEFAULT_AVATAR_IDS) lower else DEFAULT_AVATAR_ID
+    val lower = trimmed
+        .removePrefix("profiles/")
+        .removeSuffix(".png")
+        .removeSuffix(".webp")
+        .lowercase()
+    val mapped = LEGACY_AVATAR_FILE_ALIASES[lower]
+        ?: lower.removePrefix("asset_avatar_")
+        ?: lower
+    return if (mapped in VALID_DEFAULT_AVATAR_IDS) mapped else DEFAULT_AVATAR_ID
+}
+
+/**
+ * Resolves the bundled asset path for any profile avatar ID (preset or fallback).
+ */
+fun getProfileAvatarAssetPath(rawId: String?): String {
+    val id = normalizeProfileAvatarId(rawId)
+    return defaultAvatarPresets.firstOrNull { it.id == id }?.assetPath ?: DEFAULT_AVATAR_ASSET_PATH
 }
 
 /**
@@ -93,14 +139,21 @@ enum class AvatarPreset(val id: String, val title: String, val drawableRes: Int)
  */
 fun getAvatarGlowColor(avatarId: String): Color {
     return when (normalizeProfileAvatarId(avatarId)) {
-        "default1" -> Color(0xFFE50914) // Crimson
-        "default2" -> Color(0xFF00E5FF) // Cyan
-        "default3" -> Color(0xFFFF9100) // Amber
-        "default4" -> Color(0xFFE040FB) // Neon Purple
-        "default5" -> Color(0xFF00E676) // Emerald Green
-        "default6" -> Color(0xFFFFD700) // Gold
-        "default7" -> Color(0xFF3D5AFE) // Electric Blue
-        "default8" -> Color(0xFFFF4081) // Hot Pink
+        "anime_1" -> Color(0xFFE50914)
+        "anime_2" -> Color(0xFFFF4081)
+        "anime_3" -> Color(0xFF00E5FF)
+        "anime_4" -> Color(0xFF3D5AFE)
+        "anime_5" -> Color(0xFF7C4DFF)
+        "donghua_1" -> Color(0xFFFF9100)
+        "donghua_2" -> Color(0xFF00E676)
+        "donghua_3" -> Color(0xFF00BFA5)
+        "donghua_4" -> Color(0xFFE040FB)
+        "donghua_5" -> Color(0xFFD500F9)
+        "film_1" -> Color(0xFFFFD700)
+        "film_2" -> Color(0xFFFFAB40)
+        "film_3" -> Color(0xFFD4AF37)
+        "film_4" -> Color(0xFF8D6E63)
+        "film_5" -> Color(0xFFFF6D00)
         else -> Color(0xFFD4AF37) // Custom or gifted avatar ambient gold
     }
 }
@@ -274,7 +327,7 @@ class ProfileManager private constructor(context: Context) {
     private fun defaultProfiles(): List<UserProfile> {
         val defaults = listOf(
             UserProfile(id = "default_user", name = "Primary", avatarId = DEFAULT_AVATAR_ID, avatarPresetId = DEFAULT_AVATAR_ID, type = ProfileType.ADMIN),
-            UserProfile(id = "cinema_user", name = "Cinema", avatarId = "default2", avatarPresetId = "default2", type = ProfileType.STANDARD)
+            UserProfile(id = "cinema_user", name = "Cinema", avatarId = "film_1", avatarPresetId = "film_1", type = ProfileType.STANDARD)
         )
         saveProfiles(defaults)
         return defaults

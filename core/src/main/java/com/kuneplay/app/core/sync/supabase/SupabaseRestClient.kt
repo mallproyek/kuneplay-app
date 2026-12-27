@@ -722,6 +722,109 @@ class SupabaseRestClient(
         }
 
     /**
+     * Pushes per-profile daily watch seconds (Fase 10) idempotently.
+     * - Primary key: `(user_id, profile_id, device_id, activity_date)`.
+     * - Primary path: RPC `merge_profile_watch_activity_batch(p_rows jsonb)` (`GREATEST` merge + future-date guard).
+     * - Fallback: direct upsert with `on_conflict=user_id,profile_id,device_id,activity_date`.
+     */
+    suspend fun upsertProfileWatchActivityBatch(
+        items: List<CloudProfileWatchActivityItem>
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (items.isEmpty()) return@withContext Result.success(Unit)
+        try {
+            val deduped = items
+                .map { item ->
+                    item.copy(
+                        profileId = item.profileId.trim().ifBlank { "default_user" },
+                        deviceId = item.deviceId.trim().ifBlank { com.kuneplay.app.core.streak.DEFAULT_WATCH_DEVICE_ID },
+                        watchSeconds = item.watchSeconds.coerceAtLeast(0),
+                    )
+                }
+                .groupBy { "${it.userId}::${it.profileId}::${it.deviceId}::${it.activityDate}" }
+                .values
+                .map { group ->
+                    val latest = group.maxBy { it.clientUpdatedAtMs }
+                    latest.copy(
+                        watchSeconds = group.maxOf { it.watchSeconds },
+                        clientUpdatedAtMs = group.maxOf { it.clientUpdatedAtMs },
+                    )
+                }
+            if (deduped.isEmpty()) return@withContext Result.success(Unit)
+
+            val rpcPayload = buildJsonObject {
+                put("p_rows", encodeUniformPostgrestBatch(deduped, CloudProfileWatchActivityItem.serializer()))
+            }
+            val rpcRequest = buildAuthorizedRequest(
+                Request.Builder()
+                    .url("$supabaseUrl/rest/v1/rpc/merge_profile_watch_activity_batch")
+                    .header("Content-Type", "application/json")
+                    .post(rpcPayload.toString().toRequestBody(jsonMediaType))
+            ).build()
+
+            httpClient.newCall(rpcRequest).execute().use { response ->
+                val raw = response.body?.string() ?: ""
+                if (response.isSuccessful) {
+                    return@withContext Result.success(Unit)
+                }
+                val isRpcMissing = response.code == 404 ||
+                    (response.code == 400 && raw.contains("PGRST202"))
+                if (!isRpcMissing) {
+                    android.util.Log.e("SupabaseRestClient", "RPC merge_profile_watch_activity_batch failed [${response.code}]: $raw")
+                    return@withContext Result.failure(IOException("Merge profile_watch_activity RPC failed [${response.code}]: $raw"))
+                }
+            }
+
+            val tableBody = encodeUniformPostgrestBatchString(deduped, CloudProfileWatchActivityItem.serializer())
+            val req = buildAuthorizedRequest(
+                Request.Builder()
+                    .url("$supabaseUrl/rest/v1/profile_watch_activity?on_conflict=user_id,profile_id,device_id,activity_date")
+                    .header("Content-Type", "application/json")
+                    .header("Prefer", "resolution=merge-duplicates")
+                    .post(tableBody.toRequestBody(jsonMediaType))
+            ).build()
+
+            httpClient.newCall(req).execute().use { response ->
+                val raw = response.body?.string() ?: ""
+                if (!response.isSuccessful) {
+                    android.util.Log.e("SupabaseRestClient", "Upsert profile_watch_activity failed [${response.code}]: $raw")
+                    return@withContext Result.failure(IOException("Upsert profile_watch_activity failed [${response.code}]: $raw"))
+                }
+                Result.success(Unit)
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("SupabaseRestClient", "Upsert profile_watch_activity exception", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Pulls all per-profile watch activity rows for the account (all profiles and devices).
+     */
+    suspend fun pullProfileWatchActivity(userId: String): Result<List<CloudProfileWatchActivityItem>> = withContext(Dispatchers.IO) {
+        try {
+            val encodedUserId = URLEncoder.encode(userId, Charsets.UTF_8.name())
+            val request = buildAuthorizedRequest(
+                Request.Builder()
+                    .url("$supabaseUrl/rest/v1/profile_watch_activity?user_id=eq.$encodedUserId&order=activity_date.desc&limit=2000")
+                    .get()
+            ).build()
+
+            httpClient.newCall(request).execute().use { response ->
+                val raw = response.body?.string() ?: "[]"
+                if (!response.isSuccessful) {
+                    android.util.Log.e("SupabaseRestClient", "Pull profile_watch_activity failed [${response.code}]: $raw")
+                    return@withContext Result.failure(IOException("Pull profile_watch_activity failed [${response.code}]: $raw"))
+                }
+                val items = json.decodeFromString<List<CloudProfileWatchActivityItem>>(raw)
+                Result.success(items)
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("SupabaseRestClient", "Pull profile_watch_activity exception", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
      * Pushes watch activity rows idempotently using the active Supabase schema (migrations 001–003):
      * - Primary key: `(user_id, device_id, activity_date)` with `profile_id = '__account__'`.
      * - Primary path: RPC `merge_watch_activity_batch(p_rows jsonb)` (`GREATEST` merge + future-date guard).

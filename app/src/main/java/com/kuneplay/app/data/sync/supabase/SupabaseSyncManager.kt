@@ -1372,6 +1372,12 @@ class SupabaseSyncManager private constructor(
                         .syncWithSupabase(userId = userId)
                 }
 
+                // Sync per-profile watch stats for active-profile statistics (non-fatal)
+                runCatching {
+                    com.kuneplay.app.data.profile.ProfileWatchStatsRepository.getInstance(context)
+                        .syncWithSupabase(userId = userId)
+                }
+
                 if (firstSyncError != null) {
                     val err = firstSyncError!!
                     _syncStatus.value = SyncStatus.ERROR
@@ -1950,6 +1956,22 @@ class SupabaseSyncManager private constructor(
             return Result.failure(IllegalStateException("Cloud sync unavailable"))
         }
         return restClient.pullWatchActivity(userId)
+    }
+
+    internal suspend fun upsertProfileWatchActivityBatch(
+        items: List<CloudProfileWatchActivityItem>
+    ): Result<Unit> {
+        if (!isConfigured() || !com.kuneplay.app.data.auth.AuthAccessGate.canSyncToCloud()) {
+            return Result.failure(IllegalStateException("Cloud sync unavailable"))
+        }
+        return restClient.upsertProfileWatchActivityBatch(items)
+    }
+
+    internal suspend fun pullProfileWatchActivity(userId: String): Result<List<CloudProfileWatchActivityItem>> {
+        if (!isConfigured() || !com.kuneplay.app.data.auth.AuthAccessGate.canSyncToCloud()) {
+            return Result.failure(IllegalStateException("Cloud sync unavailable"))
+        }
+        return restClient.pullProfileWatchActivity(userId)
     }
 
     private fun sanitizeCloudUrl(url: String?): String? {

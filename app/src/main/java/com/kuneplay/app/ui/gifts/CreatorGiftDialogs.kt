@@ -435,7 +435,7 @@ fun PostUnboxEquipDialog(
                 val previewAvatarKey = if (selectedCosmetic.slot == CosmeticSlot.AVATAR_PRESET) {
                     cleanKey
                 } else {
-                    activeProfile?.avatarId ?: "default1"
+                    activeProfile?.avatarId ?: com.kuneplay.app.data.profile.DEFAULT_AVATAR_ID
                 }
 
                 CosmeticHeroStage(
@@ -862,7 +862,7 @@ fun QuickCosmeticEquipDialog(
             val previewAvatarKey = if (cosmetic.slot == CosmeticSlot.AVATAR_PRESET) {
                 cleanKey
             } else {
-                activeProfile?.avatarId ?: "default1"
+                activeProfile?.avatarId ?: com.kuneplay.app.data.profile.DEFAULT_AVATAR_ID
             }
 
             CosmeticHeroStage(

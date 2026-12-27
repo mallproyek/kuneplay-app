@@ -2,6 +2,8 @@ package com.kuneplay.app.data.repository
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.kuneplay.app.data.auth.AuthAccessGate
+import com.kuneplay.app.data.auth.AuthMode
 import com.kuneplay.app.data.local.AtomicJsonStore
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -26,6 +28,9 @@ class PlaylistRepositoryIntegrityTest {
     @Before
     fun setUp() {
         PlaylistRepository.resetForTesting()
+        AuthAccessGate.setAuthMode(AuthMode.AUTHENTICATED)
+        AuthAccessGate.dismissPrompt()
+        AuthAccessGate.consumeStatusBanner()
         context = ApplicationProvider.getApplicationContext()
         val storageFile = File(context.filesDir, "user_playlists.json")
         if (storageFile.exists()) {
@@ -145,5 +150,78 @@ class PlaylistRepositoryIntegrityTest {
 
         assertEquals("Simple Title", com.kuneplay.app.ui.library.sanitizeTitle("  Simple+Title  "))
         assertEquals("", com.kuneplay.app.ui.library.sanitizeTitle(null))
+    }
+
+    @Test
+    fun testRenamePlaylistValidatesTitleDuplicatesAndSystemPlaylists() = runBlocking {
+        val repo = PlaylistRepository.getInstance(context)
+        val pl1 = repo.createPlaylist("First Playlist")
+        val pl2 = repo.createPlaylist("Second Playlist")
+
+        val before = repo.userPlaylists.value.first { it.id == pl1.id }
+
+        // Blank, too long, duplicate (case-insensitive) and unknown ids are rejected
+        assertTrue(!repo.renamePlaylist(pl1.id, "   "))
+        assertTrue(!repo.renamePlaylist(pl1.id, "x".repeat(41)))
+        assertTrue(!repo.renamePlaylist(pl1.id, "second playlist"))
+        assertTrue(!repo.renamePlaylist("missing_playlist", "New Name"))
+
+        // Valid rename sanitizes '+' and updates title + clientUpdatedAtMs
+        assertTrue(repo.renamePlaylist(pl1.id, "  My+Favorites  "))
+        kotlinx.coroutines.delay(200)
+        val renamed = repo.userPlaylists.value.first { it.id == pl1.id }
+        assertEquals("My Favorites", renamed.title)
+        assertTrue(renamed.clientUpdatedAtMs > before.clientUpdatedAtMs)
+
+        // Renaming to its own title (ignoring case) is allowed
+        val beforeSelfRename = repo.userPlaylists.value.first { it.id == pl1.id }
+        assertTrue(repo.renamePlaylist(pl1.id, "my favorites"))
+        val afterSelfRename = repo.userPlaylists.value.first { it.id == pl1.id }
+        assertEquals("my favorites", afterSelfRename.title)
+        assertTrue(afterSelfRename.clientUpdatedAtMs > beforeSelfRename.clientUpdatedAtMs)
+
+        // System playlists cannot be renamed
+        repo.updateLastPlayed(pl2.id)
+        val system = repo.allPlaylists.first().first { it.isSystem }
+        assertTrue(!repo.renamePlaylist(system.id, "Renamed System"))
+        assertEquals(system.title, repo.allPlaylists.first().first { it.id == system.id }.title)
+    }
+
+    @Test
+    fun testReorderPlaylistItemsMovesItemAndUpdatesTimestamp() = runBlocking {
+        val repo = PlaylistRepository.getInstance(context)
+        val playlist = repo.createPlaylist("Reorder Playlist")
+        val a = PlaylistItem(mediaId = "m_a", title = "Alpha")
+        val b = PlaylistItem(mediaId = "m_b", title = "Beta")
+        val c = PlaylistItem(mediaId = "m_c", title = "Gamma")
+        repo.addItemToPlaylist(playlist.id, a)
+        repo.addItemToPlaylist(playlist.id, b)
+        repo.addItemToPlaylist(playlist.id, c)
+        kotlinx.coroutines.delay(200)
+
+        val before = repo.userPlaylists.value.first { it.id == playlist.id }
+        assertEquals(listOf("m_a", "m_b", "m_c"), before.items.map { it.mediaId })
+
+        // Out-of-range and no-op moves are rejected
+        assertTrue(!repo.reorderPlaylistItems(playlist.id, 0, 3))
+        assertTrue(!repo.reorderPlaylistItems(playlist.id, -1, 1))
+        assertTrue(!repo.reorderPlaylistItems(playlist.id, 1, 1))
+        assertTrue(!repo.reorderPlaylistItems("missing", 0, 1))
+
+        // Move first item to the end
+        assertTrue(repo.reorderPlaylistItems(playlist.id, 0, 2))
+        kotlinx.coroutines.delay(200)
+        val reordered = repo.userPlaylists.value.first { it.id == playlist.id }
+        assertEquals(listOf("m_b", "m_c", "m_a"), reordered.items.map { it.mediaId })
+        assertTrue(reordered.clientUpdatedAtMs > before.clientUpdatedAtMs)
+
+        // Persisted to disk as well
+        kotlinx.coroutines.delay(200)
+        val onDisk = AtomicJsonStore(
+            file = File(context.filesDir, "user_playlists.json"),
+            serializer = ListSerializer(Playlist.serializer()),
+            default = emptyList<Playlist>()
+        ).read()
+        assertEquals(listOf("m_b", "m_c", "m_a"), onDisk.first { it.id == playlist.id }.items.map { it.mediaId })
     }
 }

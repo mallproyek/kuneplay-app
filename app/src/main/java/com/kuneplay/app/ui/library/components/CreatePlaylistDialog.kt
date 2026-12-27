@@ -55,6 +55,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.kuneplay.app.R
 import com.kuneplay.app.data.repository.Playlist
 import com.kuneplay.app.ui.navigation.LocalNavbarVisible
 import com.kuneplay.app.ui.theme.AppFontFamily
@@ -94,9 +96,11 @@ fun CreatePlaylistDialog(
     onConfirm: (String) -> Unit,
     existingPlaylists: List<Playlist> = emptyList(),
     modifier: Modifier = Modifier,
-    hazeState: HazeState? = null
+    hazeState: HazeState? = null,
+    initialTitle: String = "",
+    isRename: Boolean = false
 ) {
-    var title by remember { mutableStateOf("") }
+    var title by remember(initialTitle) { mutableStateOf(initialTitle) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val focusRequester = remember { FocusRequester() }
     val reduceMotion = LocalReduceMotion.current
@@ -290,7 +294,10 @@ fun CreatePlaylistDialog(
                 }
 
                 Text(
-                    text = "New playlist",
+                    text = stringResource(
+                        if (isRename) R.string.library_playlist_action_rename
+                        else R.string.library_new_playlist
+                    ),
                     style = AppGlassTypography.sheetTitle
                 )
 
@@ -314,7 +321,7 @@ fun CreatePlaylistDialog(
                 ) {
                     if (title.isEmpty()) {
                         Text(
-                            text = "Playlist name",
+                            text = stringResource(R.string.library_playlist_name_hint),
                             style = TextStyle(
                                 fontFamily = AppFontFamily,
                                 fontWeight = FontWeight.Normal,
@@ -386,6 +393,8 @@ fun CreatePlaylistDialog(
                 Spacer(modifier = Modifier.height(Dimens.spacing20))
 
                 // Primary Action Button: 48dp Solid White Pill with press recoil
+                val enterNameMessage = stringResource(R.string.library_playlist_name_required)
+                val duplicateNameMessage = stringResource(R.string.library_playlist_name_duplicate)
                 val isButtonActive = trimmed.isNotEmpty() && !isDuplicate
                 Box(
                     modifier = Modifier
@@ -396,10 +405,10 @@ fun CreatePlaylistDialog(
                             role = Role.Button,
                             onClick = {
                                 if (trimmed.isEmpty()) {
-                                    errorMessage = "Enter a name"
+                                    errorMessage = enterNameMessage
                                     triggerShake()
                                 } else if (isDuplicate) {
-                                    errorMessage = "You already have a playlist with that name"
+                                    errorMessage = duplicateNameMessage
                                     triggerShake()
                                 } else {
                                     dismissWithAnim {
@@ -413,7 +422,10 @@ fun CreatePlaylistDialog(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Create playlist",
+                        text = stringResource(
+                            if (isRename) R.string.library_playlist_rename_confirm
+                            else R.string.library_create_playlist
+                        ),
                         style = AppGlassTypography.primaryButton,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis

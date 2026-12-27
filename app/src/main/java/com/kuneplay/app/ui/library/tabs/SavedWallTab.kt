@@ -229,8 +229,10 @@ fun SavedWallTab(
                 val filterCategories = listOf(
                     LibraryFilter.ALL to stringResource(R.string.library_filter_all),
                     LibraryFilter.WATCHLIST to stringResource(R.string.library_filter_watchlist),
-                    LibraryFilter.FAVORITES to stringResource(R.string.library_filter_favorites),
-                    LibraryFilter.COMPLETED to stringResource(R.string.library_filter_completed)
+                    LibraryFilter.TO_BE_WATCHED to stringResource(R.string.library_filter_to_be_watched),
+                    LibraryFilter.WATCHING to stringResource(R.string.library_filter_watching),
+                    LibraryFilter.COMPLETED to stringResource(R.string.library_filter_completed),
+                    LibraryFilter.FAVORITES to stringResource(R.string.library_filter_favorites)
                 )
                 Row(
                     modifier = Modifier
@@ -377,6 +379,14 @@ fun SavedWallTab(
                     LibraryFilter.COMPLETED -> {
                         stringResource(R.string.library_empty_completed_title) to
                             stringResource(R.string.library_empty_completed_subtitle)
+                    }
+                    LibraryFilter.TO_BE_WATCHED -> {
+                        stringResource(R.string.library_empty_to_be_watched_title) to
+                            stringResource(R.string.library_empty_to_be_watched_subtitle)
+                    }
+                    LibraryFilter.WATCHING -> {
+                        stringResource(R.string.library_empty_watching_title) to
+                            stringResource(R.string.library_empty_watching_subtitle)
                     }
                     else -> {
                         stringResource(R.string.library_empty_saved_title) to
