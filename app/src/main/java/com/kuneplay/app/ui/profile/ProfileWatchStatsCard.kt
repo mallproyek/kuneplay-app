@@ -155,7 +155,7 @@ private fun StatsTile(
         modifier = modifier
             .clip(ShapeCard)
             .background(EuthopiarColors.SurfaceSubtle)
-            .padding(horizontal = Dimens.spacing10, vertical = Dimens.spacing12),
+            .padding(horizontal = 10.dp, vertical = Dimens.spacing12),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
