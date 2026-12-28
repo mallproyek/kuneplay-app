@@ -59,9 +59,12 @@ internal object AnimestreamParser {
                 .ifBlank { h2?.text()?.trim().orEmpty() }
                 .ifBlank { link.text().trim() }
             val img = article.selectFirst("img")
-            val poster = img?.let { image ->
-                image.attr("src").ifBlank { image.attr("data-src") }
-            }?.trim()?.takeIf { it.isNotBlank() }
+            val poster: String? = if (img != null) {
+                val src = img.attr("src").trim()
+                if (src.isNotBlank()) src else img.attr("data-src").trim().takeIf { it.isNotBlank() }
+            } else {
+                null
+            }
             MediaItem(
                 id = href,
                 title = title,
@@ -236,7 +239,11 @@ internal class AnimestreamScraper(
                 providerName,
                 defaultType
             )
-            if (items.isEmpty()) emptyList() else listOf(CatalogRow(items = items, subtitle = providerName))
+            if (items.isEmpty()) {
+                emptyList()
+            } else {
+                listOf(CatalogRow(title = providerName, items = items, subtitle = providerName))
+            }
         }.getOrDefault(emptyList())
     }
 
