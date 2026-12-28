@@ -1,11 +1,16 @@
 package com.kuneplay.app.core.scraper
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
+import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 internal data class ScraperHttpResponse(
     val finalUrl: String,
@@ -30,7 +35,7 @@ internal object ScraperHttp {
         url: String,
         referer: String? = null,
         extraHeaders: Map<String, String> = emptyMap()
-    ): ScraperHttpResponse = withContext(Dispatchers.IO) {
+    ): ScraperHttpResponse {
         val builder = Request.Builder()
             .url(url)
             .header("User-Agent", USER_AGENT)
@@ -43,18 +48,7 @@ internal object ScraperHttp {
             builder.header("Referer", referer)
         }
         extraHeaders.forEach { (key, value) -> builder.header(key, value) }
-
-        client.newCall(builder.build()).execute().use { response ->
-            val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) {
-                throw IllegalStateException("HTTP ${response.code} saat mengambil $url")
-            }
-            ScraperHttpResponse(
-                finalUrl = response.request.url.toString(),
-                body = body,
-                code = response.code
-            )
-        }
+        return execute(builder.build())
     }
 
     suspend fun postForm(
@@ -62,7 +56,7 @@ internal object ScraperHttp {
         form: Map<String, String>,
         referer: String? = null,
         origin: String? = null
-    ): ScraperHttpResponse = withContext(Dispatchers.IO) {
+    ): ScraperHttpResponse {
         val bodyBuilder = FormBody.Builder()
         form.forEach { (key, value) -> bodyBuilder.add(key, value) }
         val builder = Request.Builder()
@@ -76,16 +70,42 @@ internal object ScraperHttp {
         if (!origin.isNullOrBlank()) {
             builder.header("Origin", origin)
         }
-        client.newCall(builder.build()).execute().use { response ->
-            val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) {
-                throw IllegalStateException("HTTP ${response.code} saat POST $url")
-            }
-            ScraperHttpResponse(
-                finalUrl = response.request.url.toString(),
-                body = body,
-                code = response.code
-            )
-        }
+        return execute(builder.build())
     }
+
+    private suspend fun execute(request: Request): ScraperHttpResponse =
+        suspendCancellableCoroutine { continuation ->
+            val call = client.newCall(request)
+            continuation.invokeOnCancellation { runCatching { call.cancel() } }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (continuation.isActive) continuation.resumeWithException(e)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    response.use { resp ->
+                        try {
+                            val body = resp.body?.string().orEmpty()
+                            if (!resp.isSuccessful) {
+                                if (continuation.isActive) {
+                                    continuation.resumeWithException(
+                                        IllegalStateException("HTTP ${resp.code} saat mengambil ${request.url}")
+                                    )
+                                }
+                            } else if (continuation.isActive) {
+                                continuation.resume(
+                                    ScraperHttpResponse(
+                                        finalUrl = resp.request.url.toString(),
+                                        body = body,
+                                        code = resp.code
+                                    )
+                                )
+                            }
+                        } catch (e: Exception) {
+                            if (continuation.isActive) continuation.resumeWithException(e)
+                        }
+                    }
+                }
+            })
+        }
 }

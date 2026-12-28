@@ -1687,12 +1687,31 @@ open class ProviderRepository(
                     StreamResult(streams = emptyList())
                 }
                 if (nativeResult.streams.isEmpty() && !title.isNullOrBlank()) {
+                    val baseTmdbId = cleanData.substringBefore(':')
+                    val isTvMeta = isTv || resolvedType.equals("tv", ignoreCase = true) ||
+                        resolvedType.equals("series", ignoreCase = true) ||
+                        resolvedType.equals("anime", ignoreCase = true)
+                    val cachedMeta = runCatching {
+                        if (baseTmdbId.isNotBlank()) {
+                            com.kuneplay.app.core.util.TmdbBridge.getCachedEnrichedDetails(baseTmdbId, isTvMeta)
+                        } else null
+                    }.getOrNull()
+                    val altTitles = buildList {
+                        cachedMeta?.title?.let(::add)
+                        cachedMeta?.originalTitle?.let(::add)
+                        cachedMeta?.englishTitle?.let(::add)
+                        cachedMeta?.romajiTitle?.let(::add)
+                        cachedMeta?.nativeTitle?.let(::add)
+                        cachedMeta?.alternativeTitles?.let(::addAll)
+                    }.map { it.trim() }.filter { it.isNotBlank() && !it.equals(title, ignoreCase = true) }.distinct().take(8)
                     nativeResult = com.kuneplay.app.core.scraper.NativeScrapers.resolveStreamsByTitle(
                         title = title,
-                        year = year,
+                        year = year ?: cachedMeta?.year,
                         mediaType = mediaType,
                         season = season,
-                        episode = episode
+                        episode = episode,
+                        alternativeTitles = altTitles,
+                        originalLanguage = cachedMeta?.originalLanguage ?: originalLanguage
                     )
                 }
                 if (nativeResult.streams.isNotEmpty()) {
@@ -1702,14 +1721,14 @@ open class ProviderRepository(
                     nativeResult.subtitles.forEach { send(StreamEmission.SubtitleFound(it)) }
                     return@channelFlow
                 }
-                if (isNativeProvider) {
+                if (isNativeProvider || isCatalogProvider) {
                     send(StreamEmission.StatusUpdate(nativeCandidate?.name ?: "Native", "Stream tidak ditemukan"))
                     return@channelFlow
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 send(StreamEmission.StatusUpdate(nativeCandidate?.name ?: "Native", e.message ?: "Gagal mengambil stream"))
-                if (isNativeProvider) return@channelFlow
+                if (isNativeProvider || isCatalogProvider) return@channelFlow
             }
         }
 
