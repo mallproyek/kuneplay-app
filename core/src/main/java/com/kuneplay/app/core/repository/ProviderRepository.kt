@@ -1692,9 +1692,19 @@ open class ProviderRepository(
                         resolvedType.equals("series", ignoreCase = true) ||
                         resolvedType.equals("anime", ignoreCase = true)
                     val cachedMeta = runCatching {
-                        if (baseTmdbId.isNotBlank()) {
-                            com.kuneplay.app.core.util.TmdbBridge.getCachedEnrichedDetails(baseTmdbId, isTvMeta)
-                        } else null
+                        if (baseTmdbId.isBlank()) {
+                            null
+                        } else {
+                            val direct = com.kuneplay.app.core.util.TmdbBridge.getCachedEnrichedDetails(baseTmdbId, isTvMeta)
+                            if (direct != null) {
+                                direct
+                            } else {
+                                // Judul lokal (mis. Jepang/China) butuh judul alternatif dari TMDB/AniList.
+                                kotlinx.coroutines.withTimeoutOrNull(5_000L) {
+                                    com.kuneplay.app.core.util.TmdbBridge.loadCachedEnrichedDetails(baseTmdbId, isTvMeta)
+                                }
+                            }
+                        }
                     }.getOrNull()
                     val altTitles = buildList {
                         cachedMeta?.title?.let(::add)

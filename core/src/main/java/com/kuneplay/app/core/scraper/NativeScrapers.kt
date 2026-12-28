@@ -448,7 +448,7 @@ object NativeScrapers {
         val base = provider.mainUrl.trimEnd('/')
         return when (provider.name) {
             "Otakudesu", "Samehadaku" -> listOf("$base/anime/$slug/")
-            "Anichin" -> listOf("$base/$slug/")
+            "Anichin" -> listOf("$base/$slug/", "https://anichin.my/$slug/")
             "LK21" -> {
                 val out = linkedSetOf<String>()
                 val slugs = linkedSetOf(slug)
