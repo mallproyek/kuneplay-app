@@ -310,7 +310,9 @@ fun MediaDetailsScreen(
     }
 
     val hasAnyStreamProviders = remember(installedPlugins, addonState.addons) {
-        installedPlugins.any { it.isEnabled } || addonState.addons.any { addon ->
+        // Provider native Kotlin (Otakudesu/Samehadaku/Anichin/LK21) selalu tersedia tanpa plugin.
+        com.kuneplay.app.core.scraper.NativeScrapers.createAll().isNotEmpty() ||
+            installedPlugins.any { it.isEnabled } || addonState.addons.any { addon ->
             addon.enabled &&
                 addon.manifestUrl != com.kuneplay.app.core.addons.AddonRepository.DEFAULT_CATALOG_MANIFEST_URL &&
                 addon.manifestUrl != com.kuneplay.app.core.addons.AddonRepository.DEFAULT_OPENSUBTITLES_MANIFEST_URL

@@ -60,8 +60,11 @@ internal object AnimestreamParser {
                 .ifBlank { link.text().trim() }
             val img = article.selectFirst("img")
             val poster: String? = if (img != null) {
-                val src = img.attr("src").trim()
-                if (src.isNotBlank()) src else img.attr("data-src").trim().takeIf { it.isNotBlank() }
+                val candidate = img.absUrl("src").trim()
+                    .ifBlank { img.attr("src").trim() }
+                    .ifBlank { img.absUrl("data-src").trim() }
+                    .ifBlank { img.attr("data-src").trim() }
+                absolutize(candidate, baseUrl).takeIf { it.isNotBlank() }
             } else {
                 null
             }

@@ -704,14 +704,14 @@ fun PlayerScreen(
                         )
                         Spacer(modifier = Modifier.height(Dimens.spacing16))
                         Text(
-                            text = if (activeError is UserError.NoSources) "No Stream Providers Installed" else stringResource(R.string.error_source_failed_title),
+                            text = if (activeError is UserError.NoSources) "Sumber video tidak ditemukan" else stringResource(R.string.error_source_failed_title),
                             style = PlayerTokens.SheetHeadline.copy(fontSize = 20.sp, lineHeight = 24.sp),
                             color = Color.White,
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(Dimens.spacing8))
                         Text(
-                            text = if (activeError is UserError.NoSources) "Install a provider plugin or Stremio addon in settings to stream content." else stringResource(R.string.error_source_failed_hint),
+                            text = if (activeError is UserError.NoSources) "Coba lagi beberapa saat atau gunakan judul lain." else stringResource(R.string.error_source_failed_hint),
                             style = PlayerTokens.HeaderSubtitle,
                             color = EuthopiarColors.TextWhite72,
                             textAlign = TextAlign.Center
@@ -727,10 +727,6 @@ fun PlayerScreen(
                                         onClick = {
                                             if (uiState.isOfflinePlayback && uiState.videoDecoderMode != VideoDecoderMode.SOFTWARE) {
                                                 viewModel.setVideoDecoderMode(VideoDecoderMode.SOFTWARE)
-                                            } else if (activeError is UserError.NoSources && onNavigateToPluginManager != null) {
-                                                onNavigateToPluginManager()
-                                            } else if (uiState.availableServers.isNotEmpty() && !uiState.isOfflinePlayback) {
-                                                viewModel.openSidePanel(PlayerSidePanelType.SOURCES)
                                             } else {
                                                 viewModel.retry()
                                             }
@@ -744,7 +740,7 @@ fun PlayerScreen(
                                 Text(
                                     text = when {
                                         uiState.isOfflinePlayback && uiState.videoDecoderMode != VideoDecoderMode.SOFTWARE -> "Play with SW Decoder"
-                                        activeError is UserError.NoSources && onNavigateToPluginManager != null -> "Open Addons / Plugins"
+                                        activeError is UserError.NoSources -> "Coba Lagi"
                                         uiState.isOfflinePlayback -> "Retry Playback"
                                         else -> stringResource(R.string.action_try_another_source)
                                     },

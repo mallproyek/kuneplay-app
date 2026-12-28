@@ -1640,30 +1640,6 @@ open class ProviderRepository(
         year: Int? = null,
         originalLanguage: String? = null
     ): Flow<StreamEmission> = channelFlow {
-        // Provider native Kotlin (Otakudesu/Samehadaku/Anichin/LK21) tidak lewat StreamsRepository JS.
-        val requestedProvider = providerName?.trim()?.takeIf { it.isNotBlank() }
-        val nativeCandidate = if (requestedProvider != null) {
-            registry.getPlugin(requestedProvider)
-        } else {
-            registry.activePlugin.value
-        }
-        if ((nativeCandidate is com.kuneplay.app.core.scraper.AnimestreamProvider ||
-                nativeCandidate is com.kuneplay.app.core.scraper.Lk21Provider) &&
-            (requestedProvider != null || episodeData.contains("://") || episodeData.startsWith("samehadaku-top:"))
-        ) {
-            try {
-                val result = nativeCandidate.getStreamLinks(episodeData)
-                result.streams.forEach { source ->
-                    send(StreamEmission.SourceFound(source.copy(addonName = source.addonName ?: nativeCandidate.name)))
-                }
-                result.subtitles.forEach { send(StreamEmission.SubtitleFound(it)) }
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                send(StreamEmission.StatusUpdate(nativeCandidate.name, e.message ?: "Gagal mengambil stream"))
-            }
-            return@channelFlow
-        }
-
         val cleanData = episodeData.removePrefix("tmdb:").removePrefix("tmdb/")
         val isLiveTvType = mediaType != null && (
             mediaType.equals("live", ignoreCase = true) ||
@@ -1687,6 +1663,55 @@ open class ProviderRepository(
         }
         val isTv = season != null && episode != null
         val resolvedType = mediaType ?: if (isTv) "tv" else "movie"
+
+        // Provider native Kotlin (Otakudesu/Samehadaku/Anichin/LK21) dipakai langsung,
+        // termasuk fallback cari otomatis berdasarkan judul saat item berasal dari katalog TMDB.
+        val requestedProvider = providerName?.trim()?.takeIf { it.isNotBlank() }
+        val nativeCandidate = if (requestedProvider != null) {
+            registry.getPlugin(requestedProvider)
+        } else {
+            registry.activePlugin.value
+        }
+        val isNativeProvider = com.kuneplay.app.core.scraper.NativeScrapers.isNative(nativeCandidate)
+        val isCatalogProvider = requestedProvider == null ||
+            requestedProvider.equals("tmdb", ignoreCase = true) ||
+            requestedProvider.equals("all", ignoreCase = true) ||
+            requestedProvider.equals("universal", ignoreCase = true)
+        if (isNativeProvider || (isCatalogProvider && !title.isNullOrBlank())) {
+            try {
+                var nativeResult = if (isNativeProvider &&
+                    (episodeData.contains("://") || episodeData.startsWith("samehadaku-top:"))
+                ) {
+                    nativeCandidate!!.getStreamLinks(episodeData)
+                } else {
+                    StreamResult(streams = emptyList())
+                }
+                if (nativeResult.streams.isEmpty() && !title.isNullOrBlank()) {
+                    nativeResult = com.kuneplay.app.core.scraper.NativeScrapers.resolveStreamsByTitle(
+                        title = title,
+                        year = year,
+                        mediaType = mediaType,
+                        season = season,
+                        episode = episode
+                    )
+                }
+                if (nativeResult.streams.isNotEmpty()) {
+                    nativeResult.streams.forEach { source ->
+                        send(StreamEmission.SourceFound(source.copy(addonName = source.addonName ?: nativeCandidate?.name)))
+                    }
+                    nativeResult.subtitles.forEach { send(StreamEmission.SubtitleFound(it)) }
+                    return@channelFlow
+                }
+                if (isNativeProvider) {
+                    send(StreamEmission.StatusUpdate(nativeCandidate?.name ?: "Native", "Stream tidak ditemukan"))
+                    return@channelFlow
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                send(StreamEmission.StatusUpdate(nativeCandidate?.name ?: "Native", e.message ?: "Gagal mengambil stream"))
+                if (isNativeProvider) return@channelFlow
+            }
+        }
 
         // Delegate to unified StreamsRepository for concurrency limiting, type filtering & caching
         com.kuneplay.app.core.streams.StreamsRepository.load(

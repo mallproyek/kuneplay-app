@@ -5,8 +5,10 @@ import com.kuneplay.app.core.model.MediaDetail
 import com.kuneplay.app.core.model.MediaItem
 import com.kuneplay.app.core.model.MediaType
 import com.kuneplay.app.core.model.StreamResult
+import com.kuneplay.app.core.model.StreamSource
 import com.kuneplay.app.core.model.UniversalPlugin
 import com.kuneplay.app.core.registry.PluginRegistry
+import kotlinx.coroutines.awaitAll
 
 /**
  * Provider native Kotlin untuk sumber Indonesia:
@@ -83,5 +85,104 @@ object NativeScrapers {
 
     fun registerAll(registry: PluginRegistry = PluginRegistry.Default) {
         createAll().forEach { registry.registerPlugin(it) }
+    }
+
+    fun isNative(plugin: UniversalPlugin?): Boolean =
+        plugin is AnimestreamProvider || plugin is Lk21Provider
+
+    /**
+     * Mencari stream langsung dari provider native berdasarkan judul + season/episode.
+     * Dipakai saat user memutar item dari katalog TMDB (tanpa plugin JS).
+     */
+    suspend fun resolveStreamsByTitle(
+        title: String,
+        year: Int? = null,
+        mediaType: String? = null,
+        season: Int? = null,
+        episode: Int? = null
+    ): StreamResult = kotlinx.coroutines.coroutineScope {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isBlank()) return@coroutineScope StreamResult(streams = emptyList())
+        val variants = buildList {
+            add(cleanTitle)
+            cleanTitle.substringBefore(":").trim().takeIf { it.length >= 3 && it != cleanTitle }?.let(::add)
+            cleanTitle.substringBefore(" - ").trim().takeIf { it.length >= 3 && it != cleanTitle }?.let(::add)
+        }.distinct()
+
+        val providers = createAll()
+        val searchResults = providers.map { provider ->
+            kotlinx.coroutines.async(kotlinx.coroutines.Dispatchers.IO) {
+                var found: List<MediaItem> = emptyList()
+                for (query in variants) {
+                    val items = runCatching { provider.search(query) }.getOrDefault(emptyList())
+                    if (items.isNotEmpty()) {
+                        found = items
+                        break
+                    }
+                }
+                provider to found
+            }
+        }.awaitAll()
+
+        val typePenalty = { item: MediaItem ->
+            val requested = mediaType?.lowercase().orEmpty()
+            val compatible = when {
+                requested.isBlank() -> 0.0
+                requested == "anime" && item.type == MediaType.ANIME -> 0.0
+                (requested == "tv" || requested == "series") && (item.type == MediaType.TV_SERIES || item.type == MediaType.ANIME) -> 0.0
+                requested == "movie" && item.type == MediaType.MOVIE -> 0.0
+                item.type == MediaType.ANIME || requested == "anime" -> -0.05
+                else -> -0.10
+            }
+            compatible
+        }
+
+        val normQuery = com.kuneplay.app.core.matcher.MatchScorer.normalize(cleanTitle)
+        val candidates = searchResults.mapNotNull { (provider, items) ->
+            val best = items.maxByOrNull { item ->
+                val normTitle = com.kuneplay.app.core.matcher.MatchScorer.normalize(item.title)
+                val base = when {
+                    normTitle == normQuery -> 1.0
+                    normTitle.contains(normQuery) || normQuery.contains(normTitle) -> 0.94
+                    else -> com.kuneplay.app.core.matcher.MatchScorer.jaroWinkler(normQuery, normTitle)
+                }
+                val yearBonus = if (year != null && item.year != null) {
+                    if (item.year == year) 0.04 else if (kotlin.math.abs(item.year - year) <= 1) 0.01 else -0.08
+                } else 0.0
+                base + yearBonus + typePenalty(item)
+            } ?: return@mapNotNull null
+            val normTitle = com.kuneplay.app.core.matcher.MatchScorer.normalize(best.title)
+            val score = when {
+                normTitle == normQuery -> 1.0
+                normTitle.contains(normQuery) || normQuery.contains(normTitle) -> 0.94
+                else -> com.kuneplay.app.core.matcher.MatchScorer.jaroWinkler(normQuery, normTitle)
+            } + typePenalty(best)
+            if (score < 0.72) null else Triple(provider, best, score)
+        }.sortedByDescending { it.third }
+
+        val streams = mutableListOf<StreamSource>()
+        for ((provider, item, _) in candidates.take(3)) {
+            val result = runCatching {
+                kotlinx.coroutines.withTimeoutOrNull(25_000L) {
+                    val detail = provider.getDetails(item)
+                    val targetSeason = season?.takeIf { it > 0 }
+                    val targetEpisode = episode?.takeIf { it > 0 }
+                    val target = if (targetEpisode != null) {
+                        detail.episodes.firstOrNull { ep ->
+                            ep.episodeNumber == targetEpisode &&
+                                (targetSeason == null || ep.seasonNumber == targetSeason || ep.seasonNumber <= 0)
+                        } ?: detail.episodes.firstOrNull { it.episodeNumber == targetEpisode }
+                    } else {
+                        detail.episodes.firstOrNull()
+                    }
+                    if (target == null) emptyList() else provider.getStreamLinks(target.data).streams
+                }
+            }.getOrNull().orEmpty()
+            if (result.isNotEmpty()) {
+                streams.addAll(result.map { it.copy(addonName = it.addonName ?: provider.name) })
+                if (streams.size >= 6) break
+            }
+        }
+        StreamResult(streams = streams.distinctBy { it.url })
     }
 }
