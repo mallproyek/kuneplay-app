@@ -81,7 +81,7 @@ object NativeScrapers {
     private val searchCache = ConcurrentHashMap<String, SearchCacheEntry>()
     private const val STREAM_CACHE_TTL_MS = 5 * 60 * 1000L
     private const val SEARCH_CACHE_TTL_MS = 5 * 60 * 1000L
-    private const val TOTAL_RESOLVE_TIMEOUT_MS = 11_000L
+    private const val TOTAL_RESOLVE_TIMEOUT_MS = 18_000L
 
     fun createAll(): List<UniversalPlugin> = listOf(
         AnimestreamProvider(
@@ -220,10 +220,11 @@ object NativeScrapers {
                     }
                 }
                 if (found.isEmpty()) return@launch
-                val ranked = rankItems(found, titles, year, wantsSeries, isCjkTitle)
+                val allowCjkTrust = isCjkTitle && provider.name.equals("Anichin", ignoreCase = true)
+                val ranked = rankItems(found, titles, year, wantsSeries, allowCjkTrust)
                 for ((item, _) in ranked.take(2)) {
                     val detail = runCatching {
-                        withTimeoutOrNull(6_000L) { provider.getDetails(item) }
+                        withTimeoutOrNull(8_000L) { provider.getDetails(item) }
                     }.getOrNull() ?: continue
                     val streams = runCatching {
                         withTimeoutOrNull(10_000L) {
@@ -277,7 +278,7 @@ object NativeScrapers {
         isCjkTitle: Boolean
     ): MediaDetail? {
         return runCatching {
-            withTimeoutOrNull(4_500L) {
+            withTimeoutOrNull(8_000L) {
                 val item = MediaItem(
                     id = url,
                     title = cleanTitle,
@@ -295,14 +296,11 @@ object NativeScrapers {
                 val detailNorm = MatchScorer.normalize(detail.title)
                 val titleMatches = titles.any { raw ->
                     val norm = MatchScorer.normalize(raw)
-                    norm.isNotBlank() && (
-                        detailNorm == norm ||
-                            detailNorm.contains(norm) ||
-                            norm.contains(detailNorm) ||
-                            MatchScorer.jaroWinkler(norm, detailNorm) >= 0.55
-                        )
+                    norm.isNotBlank() && titlesMatch(norm, detailNorm)
                 }
-                if (!titleMatches && !isCjkTitle) return@withTimeoutOrNull null
+                if (!titleMatches && !(isCjkTitle && provider.name.equals("Anichin", ignoreCase = true))) {
+                    return@withTimeoutOrNull null
+                }
                 detail
             }
         }.getOrNull()
@@ -318,13 +316,15 @@ object NativeScrapers {
         episode: Int?,
         isCjkTitle: Boolean
     ): List<StreamSource> {
-        val ranked = pairs.mapNotNull { (provider, item) ->
-            val score = scoreItem(item, titles, year, wantsSeries, isCjkTitle) ?: return@mapNotNull null
+        // Cached search results: hanya percaya jika judul benar-benar cocok.
+        val candidates = pairs.mapNotNull { (provider, item) ->
+            val allowCjkTrust = isCjkTitle && provider.name.equals("Anichin", ignoreCase = true)
+            val score = scoreItem(item, titles, year, wantsSeries, allowCjkTrust) ?: return@mapNotNull null
             Triple(provider, item, score)
         }.sortedByDescending { it.third }
-        for ((provider, item, _) in ranked.take(3)) {
+        for ((provider, item, _) in candidates.take(3)) {
             val detail = runCatching {
-                withTimeoutOrNull(6_000L) { provider.getDetails(item) }
+                withTimeoutOrNull(8_000L) { provider.getDetails(item) }
             }.getOrNull() ?: continue
             val streams = runCatching {
                 withTimeoutOrNull(10_000L) {
@@ -341,7 +341,7 @@ object NativeScrapers {
         titles: List<String>,
         year: Int?,
         wantsSeries: Boolean,
-        isCjkTitle: Boolean
+        allowCjkTrust: Boolean
     ): List<Pair<MediaItem, Double>> {
         val ordered = if (wantsSeries) {
             items.sortedWith(
@@ -352,7 +352,7 @@ object NativeScrapers {
             )
         } else items
         return ordered.mapNotNull { item ->
-            val score = scoreItem(item, titles, year, wantsSeries, isCjkTitle) ?: return@mapNotNull null
+            val score = scoreItem(item, titles, year, wantsSeries, allowCjkTrust) ?: return@mapNotNull null
             item to score
         }.sortedByDescending { it.second }
     }
@@ -362,17 +362,17 @@ object NativeScrapers {
         titles: List<String>,
         year: Int?,
         wantsSeries: Boolean,
-        isCjkTitle: Boolean
+        allowCjkTrust: Boolean
     ): Double? {
         val normTitle = MatchScorer.normalize(item.title)
         val titleScore = titles.map { MatchScorer.normalize(it) }.filter { it.isNotBlank() }.maxOfOrNull { normQuery ->
             when {
                 normTitle == normQuery -> 1.0
                 normTitle.contains(normQuery) || normQuery.contains(normTitle) -> 0.94
-                else -> MatchScorer.jaroWinkler(normQuery, normTitle)
+                else -> tokenOverlapScore(normQuery, normTitle)
             }
         } ?: 0.0
-        if (titleScore < 0.72 && !isCjkTitle) return null
+        if (titleScore < 0.80 && !allowCjkTrust) return null
         var score = titleScore
         if (year != null && item.year != null) {
             score += when {
@@ -383,6 +383,27 @@ object NativeScrapers {
         }
         if (wantsSeries && item.title.contains("movie", ignoreCase = true)) score -= 0.10
         return score
+    }
+
+    private fun titlesMatch(normQuery: String, normCandidate: String): Boolean {
+        if (normQuery.isBlank() || normCandidate.isBlank()) return false
+        if (normQuery == normCandidate) return true
+        if (normQuery.length >= 3 && normCandidate.length >= 3 &&
+            (normCandidate.contains(normQuery) || normQuery.contains(normCandidate))
+        ) {
+            return true
+        }
+        return tokenOverlapScore(normQuery, normCandidate) >= 0.80
+    }
+
+    private fun tokenOverlapScore(normQuery: String, normCandidate: String): Double {
+        val queryTokens = normQuery.split(' ').filter { it.length >= 2 }.toSet()
+        if (queryTokens.isEmpty()) return 0.0
+        val candidateTokens = normCandidate.split(' ').filter { it.length >= 2 }.toSet()
+        val overlap = queryTokens.count { it in candidateTokens }
+        val ratio = overlap.toDouble() / queryTokens.size.toDouble()
+        val extraTokens = (candidateTokens.size - overlap).coerceAtLeast(0)
+        return if (ratio >= 0.75 && extraTokens <= queryTokens.size + 2) 0.82 else ratio * 0.7
     }
 
     private suspend fun resolveEpisodeStreams(
