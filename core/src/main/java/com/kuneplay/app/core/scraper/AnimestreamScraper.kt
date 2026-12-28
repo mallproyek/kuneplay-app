@@ -10,6 +10,8 @@ import com.kuneplay.app.core.model.StreamContainer
 import com.kuneplay.app.core.model.StreamResult
 import com.kuneplay.app.core.model.StreamSource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -306,10 +308,14 @@ internal class AnimestreamScraper(
         } else {
             val response = ScraperHttp.get(content)
             val embeds = AnimestreamParser.parseRawEmbeds(response.body, response.finalUrl)
-            for ((label, embedUrl) in embeds) {
-                val source = resolveEmbed(embedUrl, content) ?: continue
-                streams.add(source.copy(serverName = "$providerName • $label"))
-            }
+                .filter { isSupportedEmbed(it.second) }
+            val resolved = embeds.map { (label, embedUrl) ->
+                async(Dispatchers.IO) {
+                    val source = resolveEmbed(embedUrl, content) ?: return@async null
+                    source.copy(serverName = "$providerName • $label")
+                }
+            }.awaitAll().filterNotNull()
+            streams.addAll(resolved)
         }
 
         StreamResult(streams = streams.distinctBy { it.url })
@@ -338,6 +344,17 @@ internal class AnimestreamScraper(
                 out.add(buildStream("Samehadaku • Desustream", direct, "https://samehadaku.top/"))
             }
         }
+    }
+
+    private fun isSupportedEmbed(url: String): Boolean {
+        val lower = url.lowercase()
+        return lower.contains("blogger.com/video") ||
+            lower.contains("ok.ru/video") ||
+            lower.contains("dailymotion.com") ||
+            lower.contains("dai.ly") ||
+            lower.contains("desustream.net") ||
+            lower.contains(".m3u8") ||
+            lower.contains(".mp4")
     }
 
     private suspend fun resolveEmbed(embedUrl: String, referer: String): StreamSource? {

@@ -12,6 +12,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import coil3.compose.AsyncImage
+import coil3.network.NetworkHeaders
+import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.kuneplay.app.ui.theme.*
@@ -53,10 +55,25 @@ fun AppAsyncImage(
                 if (model is ImageRequest) {
                     model
                 } else {
-                    ImageRequest.Builder(context)
+                    val builder = ImageRequest.Builder(context)
                         .data(model)
                         .crossfade(220)
-                        .build()
+                    if (model is String) {
+                        val host = android.net.Uri.parse(model).host.orEmpty()
+                        // Anichin memblokir hotlink gambar tanpa Referer yang benar.
+                        if (host.contains("anichin.", ignoreCase = true)) {
+                            builder.httpHeaders(
+                                NetworkHeaders.Builder()
+                                    .set("Referer", "https://$host/")
+                                    .set(
+                                        "User-Agent",
+                                        "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Mobile Safari/537.36"
+                                    )
+                                    .build()
+                            )
+                        }
+                    }
+                    builder.build()
                 }
             }
             AsyncImage(

@@ -65,6 +65,10 @@ class Lk21Provider : UniversalPlugin {
 }
 
 object NativeScrapers {
+    private data class CachedResult(val timestampMs: Long, val result: StreamResult)
+    private val streamCache = java.util.concurrent.ConcurrentHashMap<String, CachedResult>()
+    private const val STREAM_CACHE_TTL_MS = 5 * 60 * 1000L
+
     fun createAll(): List<UniversalPlugin> = listOf(
         AnimestreamProvider(
             name = "Otakudesu",
@@ -107,6 +111,11 @@ object NativeScrapers {
     ): StreamResult = coroutineScope {
         val cleanTitle = title.trim()
         if (cleanTitle.isBlank()) return@coroutineScope StreamResult(streams = emptyList())
+        val cacheKey = "$cleanTitle|$year|$mediaType|$season|$episode"
+        val cached = streamCache[cacheKey]
+        if (cached != null && System.currentTimeMillis() - cached.timestampMs <= STREAM_CACHE_TTL_MS) {
+            return@coroutineScope cached.result
+        }
         val variants = buildList {
             add(cleanTitle)
             cleanTitle.substringBefore(":").trim().takeIf { it.length >= 3 && it != cleanTitle }?.let(::add)
@@ -118,7 +127,9 @@ object NativeScrapers {
             async(Dispatchers.IO) {
                 var found: List<MediaItem> = emptyList()
                 for (query in variants) {
-                    val items = runCatching { provider.search(query) }.getOrDefault(emptyList())
+                    val items = withTimeoutOrNull(4_500L) {
+                        runCatching { provider.search(query) }.getOrDefault(emptyList())
+                    }.orEmpty()
                     if (items.isNotEmpty()) {
                         found = items
                         break
@@ -165,28 +176,34 @@ object NativeScrapers {
         }.sortedByDescending { it.third }
 
         val streams = mutableListOf<StreamSource>()
-        for ((provider, item, _) in candidates.take(3)) {
-            val result = runCatching {
-                withTimeoutOrNull(25_000L) {
-                    val detail = provider.getDetails(item)
-                    val targetSeason = season?.takeIf { it > 0 }
-                    val targetEpisode = episode?.takeIf { it > 0 }
-                    val target = if (targetEpisode != null) {
-                        detail.episodes.firstOrNull { ep ->
-                            ep.episodeNumber == targetEpisode &&
-                                (targetSeason == null || ep.seasonNumber == targetSeason || ep.seasonNumber <= 0)
-                        } ?: detail.episodes.firstOrNull { it.episodeNumber == targetEpisode }
-                    } else {
-                        detail.episodes.firstOrNull()
+        val resolvedLists = candidates.take(2).map { (provider, item, _) ->
+            async(Dispatchers.IO) {
+                val result = runCatching {
+                    withTimeoutOrNull(10_000L) {
+                        val detail = provider.getDetails(item)
+                        val targetSeason = season?.takeIf { it > 0 }
+                        val targetEpisode = episode?.takeIf { it > 0 }
+                        val target = if (targetEpisode != null) {
+                            detail.episodes.firstOrNull { ep ->
+                                ep.episodeNumber == targetEpisode &&
+                                    (targetSeason == null || ep.seasonNumber == targetSeason || ep.seasonNumber <= 0)
+                            } ?: detail.episodes.firstOrNull { it.episodeNumber == targetEpisode }
+                        } else {
+                            detail.episodes.firstOrNull()
+                        }
+                        if (target == null) emptyList() else provider.getStreamLinks(target.data).streams
                     }
-                    if (target == null) emptyList() else provider.getStreamLinks(target.data).streams
-                }
-            }.getOrNull().orEmpty()
-            if (result.isNotEmpty()) {
-                streams.addAll(result.map { it.copy(addonName = it.addonName ?: provider.name) })
-                if (streams.size >= 6) break
+                }.getOrNull().orEmpty()
+                result.map { it.copy(addonName = it.addonName ?: provider.name) }
             }
+        }.awaitAll()
+        resolvedLists.forEach { list ->
+            if (streams.size < 6) streams.addAll(list.take(6 - streams.size))
         }
-        StreamResult(streams = streams.distinctBy { it.url })
+        val finalResult = StreamResult(streams = streams.distinctBy { it.url })
+        if (finalResult.streams.isNotEmpty()) {
+            streamCache[cacheKey] = CachedResult(System.currentTimeMillis(), finalResult)
+        }
+        finalResult
     }
 }

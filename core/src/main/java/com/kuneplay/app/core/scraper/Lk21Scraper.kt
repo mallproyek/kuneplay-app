@@ -10,6 +10,8 @@ import com.kuneplay.app.core.model.StreamContainer
 import com.kuneplay.app.core.model.StreamResult
 import com.kuneplay.app.core.model.StreamSource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -209,10 +211,17 @@ internal class Lk21Scraper(
         val response = ScraperHttp.get(pageUrl)
         val streams = mutableListOf<StreamSource>()
 
-        for ((server, iframeUrl) in Lk21Parser.parseVideoNodeServers(response.body, response.finalUrl)) {
-            val source = resolveVideoNode(iframeUrl, pageUrl, server) ?: continue
-            streams.add(source)
-        }
+        val parsedServers = Lk21Parser.parseVideoNodeServers(response.body, response.finalUrl)
+            .filter { !it.first.equals("hydrax", ignoreCase = true) }
+        val servers = parsedServers.filter { it.first.equals("p2p", ignoreCase = true) }
+            .ifEmpty { parsedServers }
+            .take(1)
+        val resolved = servers.map { (server, iframeUrl) ->
+            async(Dispatchers.IO) {
+                resolveVideoNode(iframeUrl, pageUrl, server)
+            }
+        }.awaitAll().filterNotNull()
+        streams.addAll(resolved)
 
         StreamResult(streams = streams.distinctBy { it.url })
     }
