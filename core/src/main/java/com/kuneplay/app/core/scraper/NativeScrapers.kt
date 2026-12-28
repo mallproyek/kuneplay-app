@@ -10,9 +10,10 @@ import com.kuneplay.app.core.model.StreamSource
 import com.kuneplay.app.core.model.UniversalPlugin
 import com.kuneplay.app.core.registry.PluginRegistry
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 
@@ -80,6 +81,7 @@ object NativeScrapers {
     private val searchCache = ConcurrentHashMap<String, SearchCacheEntry>()
     private const val STREAM_CACHE_TTL_MS = 5 * 60 * 1000L
     private const val SEARCH_CACHE_TTL_MS = 5 * 60 * 1000L
+    private const val TOTAL_RESOLVE_TIMEOUT_MS = 11_000L
 
     fun createAll(): List<UniversalPlugin> = listOf(
         AnimestreamProvider(
@@ -121,8 +123,8 @@ object NativeScrapers {
     }
 
     /**
-     * Mencari stream langsung dari provider native berdasarkan judul + season/episode.
-     * Strategi cepat: cache hasil search -> tebak URL slug langsung -> baru fallback search.
+     * Resolver cepat: semua sumber berlomba secara paralel (direct slug + cache + search)
+     * dan hasil pertama yang berhasil langsung dipakai.
      */
     suspend fun resolveStreamsByTitle(
         title: String,
@@ -148,6 +150,7 @@ object NativeScrapers {
             cleanTitle.substringBefore(":").trim().takeIf { it.length >= 3 && it != cleanTitle }?.let(::add)
             cleanTitle.substringBefore(" - ").trim().takeIf { it.length >= 3 && it != cleanTitle }?.let(::add)
         }.distinct()
+        val searchQueries = buildSearchQueries(titles)
 
         val providers = createAll()
         val requestedType = mediaType?.lowercase().orEmpty()
@@ -157,138 +160,229 @@ object NativeScrapers {
             ch in '\u4e00'..'\u9fff' || ch in '\u3040'..'\u30ff' || ch in '\uac00'..'\ud7af'
         }
 
-        // 1) Coba URL slug langsung (tanpa search yang lambat).
-        val slugCandidates = providers.flatMap { provider ->
-            val slug = titles.asSequence()
-                .map { slugify(it) }
-                .firstOrNull { it.isNotBlank() }
-                .orEmpty()
-            if (slug.isBlank()) {
-                emptyList()
-            } else {
-                directUrls(provider, slug, year, titles).map { provider to it }
+        val resultChannel = Channel<StreamResult>(Channel.UNLIMITED)
+        val jobs = mutableListOf<Job>()
+
+        // A) Direct slug: tebak URL halaman detail tanpa search.
+        val slug = titles.asSequence().map { slugify(it) }.firstOrNull { it.isNotBlank() }.orEmpty()
+        if (slug.isNotBlank()) {
+            for (provider in providers) {
+                val urls = directUrls(provider, slug, year).take(2)
+                for (url in urls) {
+                    jobs += launch(Dispatchers.IO) {
+                        val detail = fetchDirectDetail(provider, url, cleanTitle, year, titles, isCjkTitle)
+                            ?: return@launch
+                        val streams = runCatching {
+                            withTimeoutOrNull(10_000L) {
+                                resolveEpisodeStreams(provider, detail, season, episode, wantsSeries)
+                            }
+                        }.getOrNull().orEmpty()
+                        if (streams.isNotEmpty()) {
+                            resultChannel.send(StreamResult(streams = streams.distinctBy { it.url }.take(6)))
+                        }
+                    }
+                }
             }
         }
-        if (slugCandidates.isNotEmpty()) {
-            val directResults = slugCandidates.map { (provider, url) ->
-                async(Dispatchers.IO) {
-                    runCatching {
-                        withTimeoutOrNull(3_500L) {
-                            val item = MediaItem(
-                                id = url,
-                                title = cleanTitle,
-                                url = url,
-                                posterUrl = null,
-                                type = provider.supportedTypes.firstOrNull() ?: MediaType.MOVIE,
-                                year = year,
-                                provider = provider.name
-                            )
-                            val detail = provider.getDetails(item)
-                            if (detail.episodes.isEmpty()) return@withTimeoutOrNull emptyList<StreamSource>()
-                            val detailNorm = MatchScorer.normalize(detail.title)
-                            val titleMatches = titles.any { raw ->
-                                val norm = MatchScorer.normalize(raw)
-                                norm.isNotBlank() && (
-                                    detailNorm == norm ||
-                                        detailNorm.contains(norm) ||
-                                        norm.contains(detailNorm) ||
-                                        MatchScorer.jaroWinkler(norm, detailNorm) >= 0.55
-                                    )
-                            }
-                            if (!titleMatches && !isCjkTitle) return@withTimeoutOrNull emptyList<StreamSource>()
+
+        // B) Cache hasil search yang sudah pernah dijalankan di layar Search.
+        val now = System.currentTimeMillis()
+        val cachedCandidates = titles.flatMap { raw ->
+            val entry = searchCache[MatchScorer.normalize(raw)]
+            if (entry != null && now - entry.timestampMs <= SEARCH_CACHE_TTL_MS) entry.items else emptyList()
+        }.distinctBy { (providerName, item) -> "$providerName|${item.url}" }
+        if (cachedCandidates.isNotEmpty()) {
+            jobs += launch(Dispatchers.IO) {
+                val pairs = cachedCandidates.mapNotNull { (providerName, item) ->
+                    val provider = providers.firstOrNull { it.name.equals(providerName, ignoreCase = true) }
+                        ?: return@mapNotNull null
+                    provider to item
+                }
+                val streams = resolveFromItems(providers, pairs, titles, year, wantsSeries, season, episode, isCjkTitle)
+                if (streams.isNotEmpty()) {
+                    resultChannel.send(StreamResult(streams = streams.distinctBy { it.url }.take(6)))
+                }
+            }
+        }
+
+        // C) Search paralel per provider: yang tercepat berhasil langsung menang.
+        for (provider in providers) {
+            jobs += launch(Dispatchers.IO) {
+                val maxQueries = if (provider.name.equals("LK21", ignoreCase = true)) 5 else 3
+                var found: List<MediaItem> = emptyList()
+                for (query in searchQueries.take(maxQueries)) {
+                    val items = withTimeoutOrNull(9_000L) {
+                        runCatching { provider.search(query) }.getOrDefault(emptyList())
+                    }.orEmpty()
+                    if (items.isNotEmpty()) {
+                        found = items
+                        break
+                    }
+                }
+                if (found.isEmpty()) return@launch
+                val ranked = rankItems(found, titles, year, wantsSeries, isCjkTitle)
+                for ((item, _) in ranked.take(2)) {
+                    val detail = runCatching {
+                        withTimeoutOrNull(6_000L) { provider.getDetails(item) }
+                    }.getOrNull() ?: continue
+                    val streams = runCatching {
+                        withTimeoutOrNull(10_000L) {
                             resolveEpisodeStreams(provider, detail, season, episode, wantsSeries)
                         }
                     }.getOrNull().orEmpty()
-                }
-            }.awaitAll()
-            val directStreams = directResults.flatten().distinctBy { it.url }
-            if (directStreams.isNotEmpty()) {
-                val result = StreamResult(streams = directStreams.take(6))
-                streamCache[cacheKey] = CachedResult(System.currentTimeMillis(), result)
-                return@coroutineScope result
-            }
-        }
-
-        // 2) Pakai cache hasil search yang sebelumnya sudah dijalankan di layar Search.
-        val now = System.currentTimeMillis()
-        val cachedCandidates = titles.flatMap { raw ->
-            val key = MatchScorer.normalize(raw)
-            val entry = searchCache[key]
-            if (entry != null && now - entry.timestampMs <= SEARCH_CACHE_TTL_MS) entry.items else emptyList()
-        }.distinctBy { (providerName, item) -> "$providerName|${item.url}" }
-
-        // 3) Fallback jaringan: search paralel dengan timeout pendek.
-        val searchResults: List<Pair<String, List<MediaItem>>> = if (cachedCandidates.isNotEmpty()) {
-            emptyList()
-        } else {
-            providers.map { provider ->
-                async(Dispatchers.IO) {
-                    var found: List<MediaItem> = emptyList()
-                    for (query in titles) {
-                        val items = withTimeoutOrNull(9_000L) {
-                            runCatching { provider.search(query) }.getOrDefault(emptyList())
-                        }.orEmpty()
-                        if (items.isNotEmpty()) {
-                            found = items
-                            break
-                        }
-                    }
-                    provider.name to found
-                }
-            }.awaitAll()
-        }
-
-        val providerNamePool = cachedCandidates.map { it.first } + searchResults.map { it.first }
-        val candidatePairs = buildList {
-            cachedCandidates.forEach { add(it) }
-            searchResults.forEach { (providerName, items) ->
-                val sorted = if (wantsSeries) {
-                    items.sortedWith(
-                        compareBy(
-                            { if (it.title.contains("movie", ignoreCase = true)) 1 else 0 },
-                            { it.title.length }
+                    if (streams.isNotEmpty()) {
+                        resultChannel.send(
+                            StreamResult(
+                                streams = streams.map { it.copy(addonName = it.addonName ?: provider.name) }
+                                    .distinctBy { it.url }
+                                    .take(6)
+                            )
                         )
-                    )
-                } else items
-                sorted.take(3).forEach { add(providerName to it) }
-            }
-        }.distinctBy { (providerName, item) -> "$providerName|${item.url}" }
-
-        val normQueryTitles = titles.map { MatchScorer.normalize(it) }.filter { it.isNotBlank() }
-        val candidates = candidatePairs.mapNotNull { (providerName, item) ->
-            val provider = providers.firstOrNull { it.name.equals(providerName, ignoreCase = true) }
-                ?: return@mapNotNull null
-            val normTitle = MatchScorer.normalize(item.title)
-            val score = normQueryTitles.maxOfOrNull { normQuery ->
-                when {
-                    normTitle == normQuery -> 1.0
-                    normTitle.contains(normQuery) || normQuery.contains(normTitle) -> 0.94
-                    else -> MatchScorer.jaroWinkler(normQuery, normTitle)
-                }
-            } ?: 0.0
-            val accepted = score >= 0.72 || isCjkTitle
-            if (!accepted) return@mapNotNull null
-            val yearAdjust = if (year != null && item.year != null && kotlin.math.abs(item.year - year) > 1) -0.15 else 0.0
-            Triple(provider, item, score + yearAdjust)
-        }.sortedByDescending { it.third }
-
-        val resolvedLists = candidates.take(2).map { (provider, item, _) ->
-            async(Dispatchers.IO) {
-                runCatching {
-                    withTimeoutOrNull(10_000L) {
-                        val detail = provider.getDetails(item)
-                        resolveEpisodeStreams(provider, detail, season, episode, wantsSeries)
+                        return@launch
                     }
-                }.getOrNull().orEmpty().map { it.copy(addonName = it.addonName ?: provider.name) }
+                }
             }
-        }.awaitAll()
+        }
 
-        val streams = resolvedLists.flatten().distinctBy { it.url }.take(6)
-        val finalResult = StreamResult(streams = streams)
+        val result = withTimeoutOrNull(TOTAL_RESOLVE_TIMEOUT_MS) { resultChannel.receive() }
+        jobs.forEach { it.cancel() }
+        resultChannel.close()
+
+        val finalResult = result ?: StreamResult(streams = emptyList())
         if (finalResult.streams.isNotEmpty()) {
             streamCache[cacheKey] = CachedResult(System.currentTimeMillis(), finalResult)
         }
         finalResult
+    }
+
+    private fun buildSearchQueries(titles: List<String>): List<String> {
+        val derived = mutableListOf<String>()
+        for (raw in titles) {
+            val t = raw.trim()
+            if (t.isBlank()) continue
+            t.substringBefore(":").trim().takeIf { it.length >= 3 && it != t }?.let(derived::add)
+            t.substringBefore(" - ").trim().takeIf { it.length >= 3 && it != t }?.let(derived::add)
+        }
+        val all = (derived + titles).map { it.trim() }.filter { it.length >= 2 }.distinct()
+        val latin = all.filter { s -> s.any { (it in 'a'..'z') || (it in 'A'..'Z') } }
+        return (latin + all.filterNot { it in latin }).distinct()
+    }
+
+    private suspend fun fetchDirectDetail(
+        provider: UniversalPlugin,
+        url: String,
+        cleanTitle: String,
+        year: Int?,
+        titles: List<String>,
+        isCjkTitle: Boolean
+    ): MediaDetail? {
+        return runCatching {
+            withTimeoutOrNull(4_500L) {
+                val item = MediaItem(
+                    id = url,
+                    title = cleanTitle,
+                    url = url,
+                    posterUrl = null,
+                    type = provider.supportedTypes.firstOrNull() ?: MediaType.MOVIE,
+                    year = year,
+                    provider = provider.name
+                )
+                val detail = provider.getDetails(item)
+                if (detail.episodes.isEmpty()) return@withTimeoutOrNull null
+                if (detail.url.trimEnd('/').equals(provider.mainUrl.trimEnd('/'), ignoreCase = true)) {
+                    return@withTimeoutOrNull null
+                }
+                val detailNorm = MatchScorer.normalize(detail.title)
+                val titleMatches = titles.any { raw ->
+                    val norm = MatchScorer.normalize(raw)
+                    norm.isNotBlank() && (
+                        detailNorm == norm ||
+                            detailNorm.contains(norm) ||
+                            norm.contains(detailNorm) ||
+                            MatchScorer.jaroWinkler(norm, detailNorm) >= 0.55
+                        )
+                }
+                if (!titleMatches && !isCjkTitle) return@withTimeoutOrNull null
+                detail
+            }
+        }.getOrNull()
+    }
+
+    private suspend fun resolveFromItems(
+        providers: List<UniversalPlugin>,
+        pairs: List<Pair<UniversalPlugin, MediaItem>>,
+        titles: List<String>,
+        year: Int?,
+        wantsSeries: Boolean,
+        season: Int?,
+        episode: Int?,
+        isCjkTitle: Boolean
+    ): List<StreamSource> {
+        val ranked = pairs.mapNotNull { (provider, item) ->
+            val score = scoreItem(item, titles, year, wantsSeries, isCjkTitle) ?: return@mapNotNull null
+            Triple(provider, item, score)
+        }.sortedByDescending { it.third }
+        for ((provider, item, _) in ranked.take(3)) {
+            val detail = runCatching {
+                withTimeoutOrNull(6_000L) { provider.getDetails(item) }
+            }.getOrNull() ?: continue
+            val streams = runCatching {
+                withTimeoutOrNull(10_000L) {
+                    resolveEpisodeStreams(provider, detail, season, episode, wantsSeries)
+                }
+            }.getOrNull().orEmpty()
+            if (streams.isNotEmpty()) return streams
+        }
+        return emptyList()
+    }
+
+    private fun rankItems(
+        items: List<MediaItem>,
+        titles: List<String>,
+        year: Int?,
+        wantsSeries: Boolean,
+        isCjkTitle: Boolean
+    ): List<Pair<MediaItem, Double>> {
+        val ordered = if (wantsSeries) {
+            items.sortedWith(
+                compareBy(
+                    { if (it.title.contains("movie", ignoreCase = true)) 1 else 0 },
+                    { it.title.length }
+                )
+            )
+        } else items
+        return ordered.mapNotNull { item ->
+            val score = scoreItem(item, titles, year, wantsSeries, isCjkTitle) ?: return@mapNotNull null
+            item to score
+        }.sortedByDescending { it.second }
+    }
+
+    private fun scoreItem(
+        item: MediaItem,
+        titles: List<String>,
+        year: Int?,
+        wantsSeries: Boolean,
+        isCjkTitle: Boolean
+    ): Double? {
+        val normTitle = MatchScorer.normalize(item.title)
+        val titleScore = titles.map { MatchScorer.normalize(it) }.filter { it.isNotBlank() }.maxOfOrNull { normQuery ->
+            when {
+                normTitle == normQuery -> 1.0
+                normTitle.contains(normQuery) || normQuery.contains(normTitle) -> 0.94
+                else -> MatchScorer.jaroWinkler(normQuery, normTitle)
+            }
+        } ?: 0.0
+        if (titleScore < 0.72 && !isCjkTitle) return null
+        var score = titleScore
+        if (year != null && item.year != null) {
+            score += when {
+                item.year == year -> 0.04
+                kotlin.math.abs(item.year - year) <= 1 -> 0.01
+                else -> -0.15
+            }
+        }
+        if (wantsSeries && item.title.contains("movie", ignoreCase = true)) score -= 0.10
+        return score
     }
 
     private suspend fun resolveEpisodeStreams(
@@ -328,8 +422,7 @@ object NativeScrapers {
     private fun directUrls(
         provider: UniversalPlugin,
         slug: String,
-        year: Int?,
-        titles: List<String>
+        year: Int?
     ): List<String> {
         val base = provider.mainUrl.trimEnd('/')
         return when (provider.name) {
