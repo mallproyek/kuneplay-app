@@ -1640,6 +1640,30 @@ open class ProviderRepository(
         year: Int? = null,
         originalLanguage: String? = null
     ): Flow<StreamEmission> = channelFlow {
+        // Provider native Kotlin (Otakudesu/Samehadaku/Anichin/LK21) tidak lewat StreamsRepository JS.
+        val requestedProvider = providerName?.trim()?.takeIf { it.isNotBlank() }
+        val nativeCandidate = if (requestedProvider != null) {
+            registry.getPlugin(requestedProvider)
+        } else {
+            registry.activePlugin.value
+        }
+        if ((nativeCandidate is com.kuneplay.app.core.scraper.AnimestreamProvider ||
+                nativeCandidate is com.kuneplay.app.core.scraper.Lk21Provider) &&
+            (requestedProvider != null || episodeData.contains("://") || episodeData.startsWith("samehadaku-top:"))
+        ) {
+            try {
+                val result = nativeCandidate.getStreamLinks(episodeData)
+                result.streams.forEach { source ->
+                    send(StreamEmission.SourceFound(source.copy(addonName = source.addonName ?: nativeCandidate.name)))
+                }
+                result.subtitles.forEach { send(StreamEmission.SubtitleFound(it)) }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                send(StreamEmission.StatusUpdate(nativeCandidate.name, e.message ?: "Gagal mengambil stream"))
+            }
+            return@channelFlow
+        }
+
         val cleanData = episodeData.removePrefix("tmdb:").removePrefix("tmdb/")
         val isLiveTvType = mediaType != null && (
             mediaType.equals("live", ignoreCase = true) ||

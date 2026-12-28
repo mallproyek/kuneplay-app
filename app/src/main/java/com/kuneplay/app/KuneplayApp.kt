@@ -142,6 +142,10 @@ class KuneplayApp : Application(), SingletonImageLoader.Factory {
             } catch (_: Exception) {}
 
             try {
+                com.kuneplay.app.core.scraper.NativeScrapers.registerAll()
+            } catch (_: Exception) {}
+
+            try {
                 val prefsRepo = PreferencesRepository.getInstance(this@KuneplayApp)
                 val savedProvider = prefsRepo.activeProvider.first()
                 if (savedProvider.isNotBlank() && PluginRegistry.Default.getPlugin(savedProvider) != null) {
