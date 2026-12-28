@@ -8,7 +8,11 @@ import com.kuneplay.app.core.model.StreamResult
 import com.kuneplay.app.core.model.StreamSource
 import com.kuneplay.app.core.model.UniversalPlugin
 import com.kuneplay.app.core.registry.PluginRegistry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Provider native Kotlin untuk sumber Indonesia:
@@ -100,7 +104,7 @@ object NativeScrapers {
         mediaType: String? = null,
         season: Int? = null,
         episode: Int? = null
-    ): StreamResult = kotlinx.coroutines.coroutineScope {
+    ): StreamResult = coroutineScope {
         val cleanTitle = title.trim()
         if (cleanTitle.isBlank()) return@coroutineScope StreamResult(streams = emptyList())
         val variants = buildList {
@@ -111,7 +115,7 @@ object NativeScrapers {
 
         val providers = createAll()
         val searchResults = providers.map { provider ->
-            kotlinx.coroutines.async(kotlinx.coroutines.Dispatchers.IO) {
+            async(Dispatchers.IO) {
                 var found: List<MediaItem> = emptyList()
                 for (query in variants) {
                     val items = runCatching { provider.search(query) }.getOrDefault(emptyList())
@@ -163,7 +167,7 @@ object NativeScrapers {
         val streams = mutableListOf<StreamSource>()
         for ((provider, item, _) in candidates.take(3)) {
             val result = runCatching {
-                kotlinx.coroutines.withTimeoutOrNull(25_000L) {
+                withTimeoutOrNull(25_000L) {
                     val detail = provider.getDetails(item)
                     val targetSeason = season?.takeIf { it > 0 }
                     val targetEpisode = episode?.takeIf { it > 0 }
