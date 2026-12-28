@@ -1,5 +1,6 @@
 package com.kuneplay.app.core.network
 
+import android.util.Log
 import okhttp3.ConnectionPool
 import okhttp3.CookieJar
 import okhttp3.Dns
@@ -12,12 +13,8 @@ import okhttp3.Response
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.UnknownHostException
-import java.security.SecureRandom
-import java.security.cert.X509Certificate
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.SSLContext
-import javax.net.ssl.X509TrustManager
 
 /**
  * High-performance, fault-tolerant networking client designed specifically for media playback.
@@ -31,16 +28,6 @@ import javax.net.ssl.X509TrustManager
  * 4. IPv4-First Interleaving + fastFallback(true) (Happy Eyeballs) to defeat mobile carrier IPv6 blackholes.
  */
 object PlayerPlaybackNetworking {
-
-    val trustAllManager = object : X509TrustManager {
-        override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-        override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-        override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-    }
-
-    val sslSocketFactory = SSLContext.getInstance("TLS").apply {
-        init(null, arrayOf(trustAllManager), SecureRandom())
-    }.socketFactory
 
     /**
      * Unified connection pool shared across validation probes and ExoPlayer media sockets.
@@ -207,8 +194,6 @@ object PlayerPlaybackNetworking {
     val baseClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectionPool(sharedConnectionPool)
-            .sslSocketFactory(sslSocketFactory, trustAllManager)
-            .hostnameVerifier { _, _ -> true }
             .dns(playbackDns)
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
@@ -329,12 +314,60 @@ object PlayerPlaybackNetworking {
                 }
 
                 if (modified) {
-                    chain.proceed(builder.build())
+                    val response = chain.proceed(builder.build())
+                    logNetworkDiagnostic(request, response)
+                    response
                 } else {
-                    chain.proceed(request)
+                    val response = chain.proceed(request)
+                    logNetworkDiagnostic(request, response)
+                    response
                 }
             }
             .build()
+    }
+
+    private fun logNetworkDiagnostic(request: Request, response: Response) {
+        val path = request.url.encodedPath.lowercase()
+        val isManifest = path.endsWith(".m3u8") || path.endsWith(".m3u") || path.endsWith(".mpd") ||
+            response.request.url.encodedPath.lowercase().endsWith(".m3u8") ||
+            response.request.url.encodedPath.lowercase().endsWith(".mpd")
+        val isRedirect = response.code in 300..399
+        if (!isManifest && !isRedirect && response.isSuccessful) return
+        val reqUrl = sanitizeUrlForLog(request.url.toString())
+        val finalUrl = sanitizeUrlForLog(response.request.url.toString())
+        val ct = response.header("Content-Type")?.take(80).orEmpty()
+        val location = response.header("Location")?.let { sanitizeUrlForLog(it) }.orEmpty()
+        Log.d(
+            "PlayerNetDiag",
+            "method=${request.method} url=$reqUrl code=${response.code} mime=$ct redirect=$location final=$finalUrl " +
+                "headers=${request.headers.names().filterNot { it.equals("Authorization", true) || it.equals("Cookie", true) }}"
+        )
+    }
+
+    /**
+     * Redacts token-like query parameters and userinfo before logging a media URL.
+     */
+    fun sanitizeUrlForLog(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isBlank()) return ""
+        val parsed = trimmed.toHttpUrlOrNull() ?: return trimmed.take(200)
+        val sensitiveMarkers = listOf(
+            "token", "sig", "signature", "expires", "expire", "auth", "key", "policy",
+            "session", "cookie", "password", "pass", "hash", "hdnts", "hdntl", "secret",
+            "access", "credential", "jwt"
+        )
+        val safeQuery = parsed.queryParameterNames.mapNotNull { name ->
+            val lower = name.lowercase()
+            val isSensitive = sensitiveMarkers.any { lower.contains(it) }
+            val value = if (isSensitive) "***" else parsed.queryParameter(name).orEmpty().take(64)
+            "$name=$value"
+        }.joinToString("&")
+        val portPart = if (parsed.port != 80 && parsed.port != 443) ":${parsed.port}" else ""
+        return buildString {
+            append(parsed.scheme).append("://").append(parsed.host).append(portPart)
+            append(parsed.encodedPath)
+            if (safeQuery.isNotEmpty()) append("?").append(safeQuery)
+        }.take(300)
     }
 
     val playbackHttpClient: OkHttpClient get() = baseClient

@@ -1680,7 +1680,9 @@ open class ProviderRepository(
         if (isNativeProvider || (isCatalogProvider && !title.isNullOrBlank())) {
             try {
                 var nativeResult = if (isNativeProvider &&
-                    (episodeData.contains("://") || episodeData.startsWith("samehadaku-top:"))
+                    (episodeData.contains("://") ||
+                        episodeData.startsWith("samehadaku-top:") ||
+                        episodeData.startsWith("mbx:"))
                 ) {
                     nativeCandidate!!.getStreamLinks(episodeData)
                 } else {

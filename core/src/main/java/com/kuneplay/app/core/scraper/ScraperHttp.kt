@@ -5,8 +5,10 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -17,6 +19,15 @@ internal data class ScraperHttpResponse(
     val finalUrl: String,
     val body: String,
     val code: Int
+)
+
+internal data class ScraperProbeResult(
+    val code: Int,
+    val contentType: String?,
+    val finalUrl: String,
+    val sample: String,
+    val location: String? = null,
+    val error: String? = null
 )
 
 internal object ScraperHttp {
@@ -72,6 +83,99 @@ internal object ScraperHttp {
         }
         if (!origin.isNullOrBlank()) {
             builder.header("Origin", origin)
+        }
+        return execute(builder.build())
+    }
+
+    suspend fun probe(
+        url: String,
+        headers: Map<String, String> = emptyMap()
+    ): ScraperProbeResult = suspendCancellableCoroutine { continuation ->
+        val builder = Request.Builder()
+            .url(url)
+            .get()
+            .header("User-Agent", USER_AGENT)
+            .header("Range", "bytes=0-1023")
+        headers.forEach { (key, value) ->
+            if (key.isNotBlank() && value.isNotBlank() && !key.equals("Range", ignoreCase = true)) {
+                builder.header(key, value)
+            }
+        }
+        val call = client.newCall(builder.build())
+        continuation.invokeOnCancellation {
+            try {
+                call.cancel()
+            } catch (_: Throwable) {
+            }
+        }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (continuation.isActive) {
+                    continuation.resume(
+                        ScraperProbeResult(
+                            code = 0,
+                            contentType = null,
+                            finalUrl = url,
+                            sample = "",
+                            error = e.message ?: e.javaClass.simpleName
+                        )
+                    )
+                }
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                response.use { resp ->
+                    val sampleBytes = ByteArray(1024)
+                    var total = 0
+                    try {
+                        val stream = resp.body?.byteStream()
+                        if (stream != null) {
+                            while (total < sampleBytes.size) {
+                                val read = stream.read(sampleBytes, total, sampleBytes.size - total)
+                                if (read <= 0) break
+                                total += read
+                            }
+                        }
+                    } catch (_: Throwable) {
+                    }
+                    val sample = String(sampleBytes, 0, total, Charsets.ISO_8859_1)
+                    if (continuation.isActive) {
+                        continuation.resume(
+                            ScraperProbeResult(
+                                code = resp.code,
+                                contentType = resp.header("Content-Type"),
+                                finalUrl = resp.request.url.toString(),
+                                sample = sample,
+                                location = resp.header("Location")
+                            )
+                        )
+                    }
+                }
+            }
+        })
+    }
+
+    /**
+     * Request generik untuk API JSON (header dan body dikirim apa adanya,
+     * tanpa default header browser) — dipakai oleh sumber seperti MovieBox.
+     */
+    suspend fun request(
+        method: String,
+        url: String,
+        body: String? = null,
+        headers: Map<String, String> = emptyMap()
+    ): ScraperHttpResponse {
+        val builder = Request.Builder().url(url)
+        headers.forEach { (key, value) -> builder.header(key, value) }
+        val upper = method.uppercase()
+        if (upper == "POST" || upper == "PUT" || upper == "PATCH") {
+            val contentType = headers.entries
+                .firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }
+                ?.value
+                ?: "application/json"
+            builder.method(upper, (body ?: "").toRequestBody(contentType.toMediaType()))
+        } else {
+            builder.method(upper, null)
         }
         return execute(builder.build())
     }

@@ -334,6 +334,10 @@ class PlayerViewModel(
     private var episodeProgressJob: Job? = null
     private var userDefaultQuality: String = "Auto"
     private var streamJob: Job? = null
+    private var startupWatchdogJob: Job? = null
+    private var loadWatchdogJob: Job? = null
+    private var playbackRecoveryAttempts: Int = 0
+    private var lastPlaybackState: Int = Player.STATE_IDLE
     private var tickerJob: Job? = null
     private var autoHideJob: Job? = null
     private var toastJob: Job? = null
@@ -1054,6 +1058,18 @@ class PlayerViewModel(
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
+                lastPlaybackState = playbackState
+                val p = exoPlayer
+                android.util.Log.d(
+                    "PlayerDiag",
+                    "STATE ${playerStateName(playbackState)} isLoading=${_uiState.value.isLoading} " +
+                        "isBuffering=${_uiState.value.isBuffering} pos=${p?.currentPosition} buffered=${p?.bufferedPosition} " +
+                        "duration=${p?.duration} playWhenReady=${p?.playWhenReady} source=${sanitizeUrlForDiagnostics(activePlaybackSource?.url.orEmpty())}"
+                )
+                if (playbackState == Player.STATE_READY) {
+                    cancelStartupWatchdog()
+                    cancelLoadWatchdog()
+                }
                 when (playbackState) {
                     Player.STATE_BUFFERING -> {
                         _uiState.update { it.copy(isBuffering = true) }
@@ -1163,6 +1179,8 @@ class PlayerViewModel(
 
             override fun onRenderedFirstFrame() {
                 android.util.Log.d("PlayerViewModel", "onRenderedFirstFrame: First video frame rendered successfully")
+                cancelStartupWatchdog()
+                cancelLoadWatchdog()
                 videoFrameRendered = true
                 transientIoRetryCount = 0
                 _uiState.update { it.copy(userError = null, errorMessage = null) }
@@ -1210,7 +1228,13 @@ class PlayerViewModel(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                cancelStartupWatchdog()
                 android.util.Log.e("PlayerViewModel", "ExoPlayer onPlayerError: ${error.errorCodeName} (${error.errorCode}) - ${error.message}", error)
+                android.util.Log.e(
+                    "PlayerDiag",
+                    "PLAYER_ERROR source=${sanitizeUrlForDiagnostics(activePlaybackSource?.url.orEmpty())} " +
+                        "${playbackErrorDiagnostics(error)}"
+                )
 
                 // -1. Unrecognized Input Format / Progressive fallback to HLS
                 val isUnrecognizedFormat = error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
@@ -1648,7 +1672,10 @@ class PlayerViewModel(
                     Player.STATE_ENDED -> "STATE_ENDED"
                     else -> "STATE_UNKNOWN($state)"
                 }
-                android.util.Log.d("PlayerAnalytics", "onPlaybackStateChanged: state=$stateStr")
+                android.util.Log.d(
+                    "PlayerAnalytics",
+                    "onPlaybackStateChanged: state=$stateStr${if (state == Player.STATE_READY || state == Player.STATE_ENDED || state == Player.STATE_IDLE) "" else ""}"
+                )
             }
         })
 
@@ -1841,6 +1868,119 @@ class PlayerViewModel(
         return false
     }
 
+    private val startupWatchdogTimeoutMs = 15_000L
+    private val streamResolutionWatchdogMs = 25_000L
+    private val maxPlaybackRecoveryAttempts = 3
+
+    private fun cancelStartupWatchdog() {
+        startupWatchdogJob?.cancel()
+        startupWatchdogJob = null
+    }
+
+    private fun cancelLoadWatchdog() {
+        loadWatchdogJob?.cancel()
+        loadWatchdogJob = null
+    }
+
+    private fun sanitizeUrlForDiagnostics(raw: String): String =
+        com.kuneplay.app.core.network.PlayerPlaybackNetworking.sanitizeUrlForLog(raw)
+
+    private fun playerStateName(state: Int): String = when (state) {
+        Player.STATE_IDLE -> "STATE_IDLE"
+        Player.STATE_BUFFERING -> "STATE_BUFFERING"
+        Player.STATE_READY -> "STATE_READY"
+        Player.STATE_ENDED -> "STATE_ENDED"
+        else -> "STATE_UNKNOWN($state)"
+    }
+
+    private fun playbackErrorDiagnostics(error: PlaybackException?): String {
+        if (error == null) return "error=null"
+        val sb = StringBuilder()
+        sb.append("code=${error.errorCodeName}(${error.errorCode})")
+        sb.append(" message=${error.message.orEmpty().take(240)}")
+        var cause: Throwable? = error.cause
+        var depth = 0
+        while (cause != null && depth < 4) {
+            sb.append(" | cause[$depth]=${cause.javaClass.simpleName}:${cause.message.orEmpty().take(160)}")
+            if (cause is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
+                sb.append(" http=${cause.responseCode}")
+                val ct = cause.headerFields?.entries?.firstOrNull { it.key.equals("Content-Type", true) }?.value?.firstOrNull()
+                if (!ct.isNullOrBlank()) sb.append(" mime=$ct")
+            }
+            cause = cause.cause
+            depth++
+        }
+        return sb.toString()
+    }
+
+    private fun armLoadWatchdog() {
+        cancelLoadWatchdog()
+        loadWatchdogJob = viewModelScope.launch {
+            delay(streamResolutionWatchdogMs)
+            if (_uiState.value.isLoading && !hasStartedPlayback && _uiState.value.availableServers.isEmpty()) {
+                val diag = "resolverTimeout=${streamResolutionWatchdogMs}ms provider=$currentProvider " +
+                    "episodeData=${sanitizeUrlForDiagnostics(currentEpisodeData.orEmpty())}"
+                android.util.Log.w("PlayerDiag", "RESOLUTION_WATCHDOG $diag")
+                streamJob?.cancel()
+                failPlaybackWithDiagnostics("Waktu habis mencari sumber video", diag)
+            }
+        }
+    }
+
+    private fun armStartupWatchdog(source: StreamSource) {
+        cancelStartupWatchdog()
+        val startedAt = System.currentTimeMillis()
+        startupWatchdogJob = viewModelScope.launch {
+            delay(startupWatchdogTimeoutMs)
+            val p = exoPlayer ?: return@launch
+            if (videoFrameRendered || p.playbackState == Player.STATE_READY) return@launch
+            if (activePlaybackSource?.url != source.url) return@launch
+            val elapsed = System.currentTimeMillis() - startedAt
+            val detail = "elapsed=${elapsed}ms state=${playerStateName(p.playbackState)} isLoading=${_uiState.value.isLoading} " +
+                "isBuffering=${_uiState.value.isBuffering} pos=${p.currentPosition} buffered=${p.bufferedPosition} " +
+                "duration=${p.duration} playWhenReady=${p.playWhenReady} source=${sanitizeUrlForDiagnostics(source.url)} " +
+                "server=${source.serverName} ${playbackErrorDiagnostics(p.playerError)}"
+            android.util.Log.w("PlayerDiag", "STARTUP_WATCHDOG $detail")
+            handleStartupWatchdogTimeout(source, elapsed, detail)
+        }
+    }
+
+    private fun handleStartupWatchdogTimeout(source: StreamSource, elapsedMs: Long, detail: String) {
+        val current = _uiState.value.selectedServer
+        if (current != null) failedServerIds.add(current.id)
+        val next = _uiState.value.availableServers.firstOrNull {
+            it.id !in failedServerIds && it.healthCategory != ServerHealthCategory.UNWATCHABLE
+        }
+        if (next != null && playbackRecoveryAttempts < maxPlaybackRecoveryAttempts) {
+            playbackRecoveryAttempts++
+            android.util.Log.w("PlayerDiag", "WATCHDOG_FAILOVER attempt=$playbackRecoveryAttempts to=${next.serverName}")
+            showToast("Sumber lambat/gagal. Mencoba ${next.serverName}…")
+            selectServer(next, isUserExplicit = false)
+            return
+        }
+        failPlaybackWithDiagnostics("Stream tidak siap setelah ${elapsedMs / 1000}s", detail)
+    }
+
+    private fun failPlaybackWithDiagnostics(summary: String, detail: String) {
+        cancelStartupWatchdog()
+        cancelLoadWatchdog()
+        try {
+            exoPlayer?.stop()
+        } catch (_: Throwable) {
+        }
+        android.util.Log.e("PlayerDiag", "FAIL_PLAYBACK summary=$summary detail=$detail")
+        _uiState.update {
+            it.copy(
+                isLoading = false,
+                isBuffering = false,
+                isPlaying = false,
+                userError = com.kuneplay.app.ui.util.UserError.SourceUnavailable,
+                errorMessage = "$summary | $detail"
+            )
+        }
+        showToast("$summary. Coba lagi atau pilih sumber lain.")
+    }
+
     private fun fallbackToNextServer(currentServer: ServerSourceOption?, error: PlaybackException) {
         val instant = isInstantFailure(error)
         if (instant) {
@@ -1862,20 +2002,19 @@ class PlayerViewModel(
             )
             return
         }
-        if (!_uiState.value.smartFailoverEnabled) {
-            android.util.Log.w("PlayerViewModel", "Smart failover disabled; playback error on ${currentServer?.serverName}: ${error.localizedMessage}", error)
-            _uiState.update {
-                it.copy(
-                    isLoading = false,
-                    isBuffering = false,
-                    userError = com.kuneplay.app.ui.util.UserError.SourceUnavailable,
-                    errorMessage = null
-                )
-            }
-            return
-        }
         if (currentServer != null) {
             failedServerIds.add(currentServer.id)
+        }
+        playbackRecoveryAttempts++
+        val errorDetail = playbackErrorDiagnostics(error)
+        android.util.Log.e(
+            "PlayerDiag",
+            "FALLBACK attempt=$playbackRecoveryAttempts current=${currentServer?.serverName} " +
+                "source=${sanitizeUrlForDiagnostics(currentServer?.streamSource?.url.orEmpty())} $errorDetail"
+        )
+        if (playbackRecoveryAttempts > maxPlaybackRecoveryAttempts) {
+            failPlaybackWithDiagnostics("Semua sumber video gagal diputar", errorDetail)
+            return
         }
         val otherServers = _uiState.value.availableServers
             .filter { it.id !in failedServerIds }
@@ -1884,6 +2023,7 @@ class PlayerViewModel(
             val fallback = otherServers.first()
             val name = currentServer?.serverName ?: "Server"
             showToast("$name error. Switching to ${fallback.serverName}…")
+            android.util.Log.i("PlayerDiag", "FALLBACK_SELECT $name -> ${fallback.serverName}")
             selectServer(fallback, isUserExplicit = false)
         } else {
             if (streamJob?.isActive == true) {
@@ -1896,16 +2036,16 @@ class PlayerViewModel(
                         errorMessage = null
                     )
                 }
-            } else {
-                android.util.Log.w("PlayerViewModel", "Playback error: ${error.localizedMessage}", error)
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        isBuffering = false,
-                        userError = com.kuneplay.app.ui.util.UserError.SourceUnavailable,
-                        errorMessage = null
-                    )
+                cancelStartupWatchdog()
+                startupWatchdogJob = viewModelScope.launch {
+                    delay(10_000L)
+                    if (!hasStartedPlayback && _uiState.value.availableServers.none { it.id !in failedServerIds }) {
+                        android.util.Log.w("PlayerDiag", "FALLBACK_STREAM_WAIT_TIMEOUT $errorDetail")
+                        failPlaybackWithDiagnostics("Sumber video gagal dan tidak ada sumber alternatif", errorDetail)
+                    }
                 }
+            } else {
+                failPlaybackWithDiagnostics("Sumber video gagal diputar", errorDetail)
             }
         }
     }
@@ -1975,6 +2115,9 @@ class PlayerViewModel(
         sourcePrepJob = null
         fastStartJob?.cancel()
         fastStartJob = null
+        cancelStartupWatchdog()
+        cancelLoadWatchdog()
+        playbackRecoveryAttempts = 0
         failedServerIds.clear()
         failedAudioTrackIds.clear()
         activeRefreshableSource = null
@@ -2091,6 +2234,12 @@ class PlayerViewModel(
             )
         }
         _playbackProgress.value = PlaybackProgressState()
+        armLoadWatchdog()
+        android.util.Log.d(
+            "PlayerDiag",
+            "loadStream mediaId=$mediaId provider=$provider type=$type season=$season episode=$episode " +
+                "episodeData=${sanitizeUrlForDiagnostics(targetEpisodeData)} title=${title.orEmpty().take(80)}"
+        )
 
         streamJob = viewModelScope.launch(Dispatchers.IO) {
             val activeProfileId = com.kuneplay.app.data.profile.ProfileManager.getInstance(getApplication()).activeProfile.value?.id ?: "default_user"
@@ -2792,12 +2941,15 @@ class PlayerViewModel(
                 }
 
                 if (!hasStartedPlayback && _uiState.value.availableServers.isEmpty()) {
+                    cancelLoadWatchdog()
+                    cancelStartupWatchdog()
                     android.util.Log.w("PlayerViewModel", "getStreamFlow yielded 0 streams for $targetEpisodeData")
                     _uiState.update {
                         it.copy(
                             isLoading = false,
+                            isBuffering = false,
                             userError = com.kuneplay.app.ui.util.UserError.NoSources,
-                            errorMessage = null
+                            errorMessage = "Tidak ada sumber video yang bisa diputar untuk judul/episode ini"
                         )
                     }
                 }
@@ -2805,13 +2957,16 @@ class PlayerViewModel(
                 if (e is kotlinx.coroutines.CancellationException) {
                     throw e
                 }
+                cancelLoadWatchdog()
+                cancelStartupWatchdog()
                 android.util.Log.w("PlayerViewModel", "Stream extraction failed for $targetEpisodeData", e)
                 if (!hasStartedPlayback && _uiState.value.selectedServer == null && _uiState.value.availableServers.isEmpty() && !_uiState.value.isPlaying) {
                     _uiState.update {
                         it.copy(
                             isLoading = false,
+                            isBuffering = false,
                             userError = e.toUserError(),
-                            errorMessage = null
+                            errorMessage = (e.message ?: "Gagal mengambil sumber video").take(240)
                         )
                     }
                 }
@@ -2866,6 +3021,11 @@ class PlayerViewModel(
     ): MediaSource {
         val context = getApplication<Application>()
         val (cleanStreamUrl, inlineHeaders) = com.kuneplay.app.core.network.PlayerPlaybackNetworking.extractUrlAndInlineHeaders(source.url, source.headers)
+        android.util.Log.d(
+            "PlayerDiag",
+            "BUILD_SOURCE url=${sanitizeUrlForDiagnostics(cleanStreamUrl)} isM3u8=${source.isM3u8} " +
+                "container=${source.container} headers=${inlineHeaders.keys} responseHeaders=${source.responseHeaders.keys} offline=$isOffline"
+        )
         val uri = if (cleanStreamUrl.startsWith("/")) Uri.fromFile(java.io.File(cleanStreamUrl)) else Uri.parse(cleanStreamUrl)
         val urlLower = cleanStreamUrl.lowercase()
         val cleanUrlPath = cleanStreamUrl.substringBefore('?').substringBefore('#')
@@ -3001,6 +3161,7 @@ class PlayerViewModel(
         return when {
             // HLS (Adaptive Master Playlists & Media Playlists) — never override verified local binary containers
             sniffedLocalBinaryMime == null && (source.container == com.kuneplay.app.core.model.StreamContainer.HLS || isHlsDetected || mediaItem.localConfiguration?.mimeType == MimeTypes.APPLICATION_M3U8) -> {
+                android.util.Log.i("PlayerDiag", "SOURCE_TYPE=HLS url=${sanitizeUrlForDiagnostics(cleanStreamUrl)}")
                 val loadErrorPolicy = object : androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy() {
                     override fun getRetryDelayMsFor(loadErrorInfo: androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo): Long {
                         return if (loadErrorInfo.errorCount <= 3) 300L else androidx.media3.common.C.TIME_UNSET
@@ -3014,12 +3175,14 @@ class PlayerViewModel(
             // MPEG-DASH
             source.container == com.kuneplay.app.core.model.StreamContainer.DASH || isDashStream(cleanStreamUrl, source.container) ||
                     mediaItem.localConfiguration?.mimeType == MimeTypes.APPLICATION_MPD -> {
+                android.util.Log.i("PlayerDiag", "SOURCE_TYPE=DASH url=${sanitizeUrlForDiagnostics(cleanStreamUrl)}")
                 DashMediaSource.Factory(dataSourceFactory)
                     .setManifestParser(SanitizingDashManifestParser())
                     .createMediaSource(mediaItem)
             }
             // Direct Progressive MP4 / MKV / WebM / Cloud Download Links
             else -> {
+                android.util.Log.i("PlayerDiag", "SOURCE_TYPE=PROGRESSIVE url=${sanitizeUrlForDiagnostics(cleanStreamUrl)}")
                 val isLiveStream = source.isLive || currentType == MediaType.LIVE_TV || isCurrentLiveStream
                 val isSequential = !isLocalFile && !isOfflinePlayback && !isDownloaded && !isLiveStream &&
                         com.kuneplay.app.ui.player.sequential.SequentialStreamManager.isSequentialStream(
@@ -3616,10 +3779,19 @@ class PlayerViewModel(
         isOffline: Boolean = false
     ) {
         val player = exoPlayer ?: return
+        cancelLoadWatchdog()
+        cancelStartupWatchdog()
+        lastPlaybackState = player.playbackState
         activePlaybackSource = source
         activePlaybackSubtitles = subtitles
         activePlaybackIsOffline = isOffline
         videoFrameRendered = false
+        android.util.Log.d(
+            "PlayerDiag",
+            "PLAY_SOURCE server=${source.serverName} url=${sanitizeUrlForDiagnostics(source.url)} " +
+                "isM3u8=${source.isM3u8} container=${source.container} headers=${source.headers.keys} " +
+                "addon=${source.addonName} offline=$isOffline"
+        )
         player.stop()
         continuousPlayTimeMs = 0L
         failedAudioTrackIds.clear()
@@ -3661,7 +3833,14 @@ class PlayerViewModel(
         }
 
         val effectiveSubtitles = (subtitles + source.subtitles).distinctBy { it.url }
-        val mediaSource = buildMediaSource(source, effectiveSubtitles, isOffline)
+        val mediaSource = try {
+            buildMediaSource(source, effectiveSubtitles, isOffline)
+        } catch (t: Throwable) {
+            val detail = "${t.javaClass.simpleName}: ${t.message.orEmpty().take(200)}"
+            android.util.Log.e("PlayerDiag", "BUILD_MEDIA_SOURCE_FAILED ${sanitizeUrlForDiagnostics(source.url)} $detail", t)
+            failPlaybackWithDiagnostics("Format stream tidak dapat diproses", detail)
+            return
+        }
 
         // Subtitles list
         val subtitleOptions = mutableListOf(SubtitleOption("off", "Off"))
@@ -3745,6 +3924,7 @@ class PlayerViewModel(
         }
         player.prepare()
         player.playWhenReady = true
+        armStartupWatchdog(source)
     }
 
     private fun extractExoPlayerTracks(tracks: Tracks) {
@@ -6172,14 +6352,23 @@ class PlayerViewModel(
                         errorMessage = null
                     )
                 }
+                cancelStartupWatchdog()
+                startupWatchdogJob = viewModelScope.launch {
+                    delay(10_000L)
+                    if (!hasStartedPlayback && _uiState.value.availableServers.none { it.id !in failedServerIds }) {
+                        android.util.Log.w("PlayerDiag", "FAILOVER_WAIT_TIMEOUT reason=$reason")
+                        failPlaybackWithDiagnostics("Sumber video gagal diputar", reason)
+                    }
+                }
             } else {
+                cancelStartupWatchdog()
                 android.util.Log.w("PlayerViewModel", "Stream source unreachable for ${currentServer?.serverName} ($reason)")
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         isBuffering = false,
                         userError = com.kuneplay.app.ui.util.UserError.SourceUnavailable,
-                        errorMessage = null
+                        errorMessage = "Sumber video gagal diputar: $reason"
                     )
                 }
             }
@@ -6923,6 +7112,8 @@ class PlayerViewModel(
         sourcePrepJob?.cancel()
         fastStartJob?.cancel()
         streamJob?.cancel()
+        cancelStartupWatchdog()
+        cancelLoadWatchdog()
         episodeProgressJob?.cancel()
         preloadedNextEpisodeJob?.cancel()
         try {

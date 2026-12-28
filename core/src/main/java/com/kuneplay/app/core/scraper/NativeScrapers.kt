@@ -11,6 +11,8 @@ import com.kuneplay.app.core.model.UniversalPlugin
 import com.kuneplay.app.core.registry.PluginRegistry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -18,12 +20,36 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Provider native Kotlin untuk sumber Indonesia:
+ * Provider native Kotlin untuk sumber Indonesia + global:
+ * - MovieBox (film, series, anime & donghua)
  * - Otakudesu (anime)
  * - Samehadaku (anime)
  * - Anichin (donghua)
  * - LK21 + Nontondrama (film Indonesia/luar & drama Asia/Barat)
  */
+class MovieBoxProvider : UniversalPlugin {
+    private val scraper = MovieBoxScraper()
+
+    override val name: String = MovieBoxConstants.PROVIDER_NAME
+    override val mainUrl: String = "https://moviebox.ph"
+    override val supportedTypes: Set<MediaType> =
+        setOf(MediaType.MOVIE, MediaType.TV_SERIES, MediaType.ANIME)
+
+    override suspend fun getHomeCatalog(): List<CatalogRow> = scraper.getHomeCatalog()
+
+    override suspend fun search(query: String): List<MediaItem> {
+        val items = scraper.search(query).map { it.copy(provider = name) }
+        NativeScrapers.recordSearchResults(name, query, items)
+        return items
+    }
+
+    override suspend fun getDetails(mediaItem: MediaItem): MediaDetail =
+        scraper.getDetails(mediaItem)
+
+    override suspend fun getStreamLinks(episodeData: String): StreamResult =
+        NativeScrapers.validateStreams(scraper.getStreams(episodeData))
+}
+
 class AnimestreamProvider(
     override val name: String,
     override val mainUrl: String,
@@ -48,7 +74,7 @@ class AnimestreamProvider(
         scraper.getDetails(mediaItem)
 
     override suspend fun getStreamLinks(episodeData: String): StreamResult =
-        scraper.getStreams(episodeData)
+        NativeScrapers.validateStreams(scraper.getStreams(episodeData))
 }
 
 class Lk21Provider : UniversalPlugin {
@@ -70,7 +96,7 @@ class Lk21Provider : UniversalPlugin {
         scraper.getDetails(mediaItem)
 
     override suspend fun getStreamLinks(episodeData: String): StreamResult =
-        scraper.getStreams(episodeData)
+        NativeScrapers.validateStreams(scraper.getStreams(episodeData))
 }
 
 object NativeScrapers {
@@ -84,6 +110,7 @@ object NativeScrapers {
     private const val TOTAL_RESOLVE_TIMEOUT_MS = 18_000L
 
     fun createAll(): List<UniversalPlugin> = listOf(
+        MovieBoxProvider(),
         AnimestreamProvider(
             name = "Otakudesu",
             mainUrl = "https://otakudesu.li",
@@ -110,7 +137,7 @@ object NativeScrapers {
     }
 
     fun isNative(plugin: UniversalPlugin?): Boolean =
-        plugin is AnimestreamProvider || plugin is Lk21Provider
+        plugin is MovieBoxProvider || plugin is AnimestreamProvider || plugin is Lk21Provider
 
     fun recordSearchResults(providerName: String, query: String, items: List<MediaItem>) {
         if (items.isEmpty()) return
@@ -120,6 +147,65 @@ object NativeScrapers {
             timestampMs = System.currentTimeMillis(),
             items = items.map { providerName to it }
         )
+    }
+
+    /**
+     * Memastikan URL hasil ekstraksi benar-benar media (HLS/DASH/MP4), bukan halaman HTML/404.
+     */
+    suspend fun validateStreams(result: StreamResult): StreamResult {
+        if (result.streams.isEmpty()) return result
+        val checked = coroutineScope {
+            result.streams.map { stream ->
+                async(Dispatchers.IO) {
+                    if (!stream.url.startsWith("http://", ignoreCase = true) &&
+                        !stream.url.startsWith("https://", ignoreCase = true)
+                    ) {
+                        return@async stream to true
+                    }
+                    val probe = withTimeoutOrNull(4_000L) {
+                        runCatching { ScraperHttp.probe(stream.url, stream.headers) }.getOrNull()
+                    }
+                    val ok = probe != null && isValidMediaProbe(probe, stream)
+                    android.util.Log.d(
+                        "NativeScrapers",
+                        "validate url=${stream.url.substringBefore('?').take(120)} code=${probe?.code} " +
+                            "mime=${probe?.contentType} final=${probe?.finalUrl?.substringBefore('?')} ok=$ok err=${probe?.error}"
+                    )
+                    stream to ok
+                }
+            }.awaitAll()
+        }
+        return result.copy(streams = checked.filter { it.second }.map { it.first })
+    }
+
+    private fun isValidMediaProbe(probe: ScraperProbeResult, stream: StreamSource): Boolean {
+        if (probe.code !in 200..299) return false
+        val ct = probe.contentType?.lowercase().orEmpty()
+        val sample = probe.sample
+        val trimmed = sample.trimStart('\uFEFF', ' ', '\t', '\r', '\n')
+        if (ct.contains("text/html") ||
+            trimmed.startsWith("<!DOCTYPE", ignoreCase = true) ||
+            trimmed.startsWith("<html", ignoreCase = true)
+        ) {
+            return false
+        }
+        if (sample.contains("#EXTM3U") || sample.contains("<MPD", ignoreCase = true) ||
+            ct.contains("mpegurl") || ct.contains("m3u8") || ct.contains("dash") || ct.contains("mpd")
+        ) {
+            return true
+        }
+        if (ct.startsWith("video/") || ct.contains("octet-stream") || ct.contains("matroska") || ct.contains("mp4")) {
+            return true
+        }
+        val path = probe.finalUrl.substringBefore('?').lowercase()
+        if (path.endsWith(".m3u8") || path.endsWith(".mp4") || path.endsWith(".mkv") ||
+            path.endsWith(".webm") || path.endsWith(".mpd") || path.endsWith(".ts")
+        ) {
+            return true
+        }
+        if (sample.length >= 8 && sample.substring(4, 8) == "ftyp") return true
+        if (sample.isNotEmpty() && sample[0].code == 0x47) return true
+        return stream.isM3u8 && sample.isNotEmpty()
     }
 
     /**

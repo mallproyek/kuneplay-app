@@ -12,7 +12,11 @@ import com.kuneplay.app.core.model.StreamSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -33,13 +37,14 @@ import java.util.Base64
 internal object AnimestreamParser {
     private val titleYearRegex = Regex("""(19|20)\d{2}""")
     private val mediaUrlRegex = Regex(
-        """https?://[^"'<>\\\s]+\.(?:mp4|m3u8)(?:[^"'<>\\\s]*)""",
+        """https?://[^"'<>\\\s]+\.(?:mp4|m3u8)(?=[?"'#\s<>\\/&]|$)(?:[^"'<>\\\s]*)""",
         RegexOption.IGNORE_CASE
     )
     private val googlevideoRegex = Regex(
         """https?://[^"'\s\\]+?googlevideo\.com/videoplayback[^"'\s\\]*"""
     )
-    private val mirrorSrcRegex = Regex("""src=["']([^"']+)["']""")
+    private val mirrorSrcRegex = Regex("""src=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    private val sourceSrcRegex = Regex("""<source[^>]+src=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
     private val okRuHlsRegex = Regex("\"hlsManifestUrl\"\\s*:\\s*\"([^\"]+)\"")
     private val dailymotionIdRegex = Regex("""(?:video/|video=)([A-Za-z0-9]+)""")
 
@@ -159,10 +164,11 @@ internal object AnimestreamParser {
         val raw = value.trim()
         if (raw.isBlank()) return null
         val padded = raw + "=".repeat((4 - raw.length % 4) % 4)
-        return runCatching {
-            val decoded = String(Base64.getDecoder().decode(padded), Charsets.UTF_8)
-            mirrorSrcRegex.find(decoded)?.groupValues?.getOrNull(1)?.trim()
-        }.getOrNull()
+        val decoded = runCatching {
+            String(Base64.getDecoder().decode(padded), Charsets.UTF_8)
+        }.getOrNull()?.let { Parser.unescapeEntities(it, false) } ?: raw
+        return mirrorSrcRegex.find(decoded)?.groupValues?.getOrNull(1)?.trim()
+            ?: decoded.trim().takeIf { it.startsWith("http") }
     }
 
     fun extractBloggerDirectUrl(html: String): String? {
@@ -172,7 +178,108 @@ internal object AnimestreamParser {
 
     fun extractDesustreamUrl(html: String): String? {
         val text = cleanDecodedText(html)
+        sourceSrcRegex.find(text)?.groupValues?.getOrNull(1)?.trim()
+            ?.takeIf { it.startsWith("http") }?.let { return it }
+        googlevideoRegex.find(text)?.value?.trim()
+            ?.takeIf { it.startsWith("http") }?.let { return it }
         return mediaUrlRegex.find(text)?.value?.trim()?.takeIf { it.startsWith("http") }
+    }
+
+    fun parseSamehadakuTopEpisodeStreamEntries(html: String, episodeNumber: Int?): List<Pair<String, String>> {
+        val doc = Jsoup.parse(html)
+        val raw = doc.selectFirst("[data-page]")?.attr("data-page") ?: return emptyList()
+        val root = runCatching {
+            Json { ignoreUnknownKeys = true; isLenient = true }
+                .parseToJsonElement(Parser.unescapeEntities(raw, false))
+                .jsonObject
+        }.getOrNull() ?: return emptyList()
+        val episodes = root["props"]?.jsonObject?.get("anime")?.jsonObject?.get("episodes") as? JsonArray
+            ?: return emptyList()
+        val objects = episodes.mapNotNull { it as? JsonObject }
+        val chosen = episodeNumber ?: objects.mapNotNull { (it["number"] as? JsonPrimitive)?.intOrNull }.maxOrNull()
+        val target = objects.firstOrNull { (it["number"] as? JsonPrimitive)?.intOrNull == chosen } ?: return emptyList()
+        val out = linkedSetOf<Pair<String, String>>()
+        val seenUrls = mutableSetOf<String>()
+        fun addEntry(label: String, url: String) {
+            if (url.startsWith("http") && seenUrls.add(url)) out.add(label to url)
+        }
+        (target["video_url"] as? JsonPrimitive)?.contentOrNull?.trim()
+            ?.takeIf { it.startsWith("http") }
+            ?.let { addEntry("Player", it) }
+        (target["mirror_streams"] as? JsonArray)?.forEach { element ->
+            val obj = element as? JsonObject ?: return@forEach
+            val url = (obj["url"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            if (url.startsWith("http")) {
+                val label = (obj["label"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty().ifBlank { "Mirror" }
+                addEntry(label, url)
+            }
+        }
+        return out.toList()
+    }
+
+    fun unpackPackedJs(input: String): String? {
+        val match = Regex(
+            """eval\(function\(p,a,c,k,e,d\)\{.*?\}\('(.*?)',(\d+),(\d+),'(.*?)'\.split\('\|'\)""",
+            RegexOption.DOT_MATCHES_ALL
+        ).find(input) ?: return null
+        val payload = match.groupValues[1]
+        val radix = match.groupValues[2].toIntOrNull() ?: return null
+        val words = match.groupValues[4].split('|')
+        if (radix !in 2..62) return null
+        return Regex("""\b[0-9A-Za-z]+\b""").replace(payload) { m ->
+            val token = m.value
+            var n = 0
+            var valid = true
+            for (ch in token) {
+                val digit = when (ch) {
+                    in '0'..'9' -> ch - '0'
+                    in 'a'..'z' -> ch - 'a' + 10
+                    in 'A'..'Z' -> ch - 'A' + 36
+                    else -> { valid = false; 0 }
+                }
+                if (!valid || digit >= radix) {
+                    valid = false
+                    break
+                }
+                n = n * radix + digit
+            }
+            if (valid && n < words.size && words[n].isNotEmpty()) words[n] else token
+        }
+    }
+
+    fun extractDirectMediaUrl(html: String, baseUrl: String): String? {
+        val mediaRegex = Regex(
+            """(?:https?:)?//[^"'\s<>\\]+?\.(?:m3u8|mp4)(?=[?"'#\s<>\\/&]|$)(?:\?[^"'\s<>\\]*)?""",
+            RegexOption.IGNORE_CASE
+        )
+        val relativeRegex = Regex(
+            """["'](/[^"'\s<>]+?\.(?:m3u8|mp4)(?:\?[^"'\s<>]*)?)["']""",
+            RegexOption.IGNORE_CASE
+        )
+        val texts = mutableListOf(cleanDecodedText(html))
+        unpackPackedJs(html)?.let { texts.add(cleanDecodedText(it)) }
+        val candidates = mutableListOf<String>()
+        for (text in texts) {
+            sourceSrcRegex.findAll(text).forEach { match ->
+                val raw = Parser.unescapeEntities(match.groupValues[1].trim(), false)
+                if (raw.startsWith("http")) candidates.add(raw)
+            }
+            googlevideoRegex.findAll(text).forEach { match ->
+                val raw = match.value.trim()
+                if (raw.startsWith("http")) candidates.add(raw)
+            }
+            mediaRegex.findAll(text).forEach { match ->
+                val raw = match.value
+                candidates.add(if (raw.startsWith("//")) "https:$raw" else raw)
+            }
+            relativeRegex.findAll(text).forEach { match ->
+                candidates.add(absolutize(match.groupValues[1], baseUrl))
+            }
+        }
+        return candidates.firstOrNull { it.contains(".m3u8", ignoreCase = true) }
+            ?: candidates.firstOrNull { it.contains(".mp4", ignoreCase = true) }
+            ?: candidates.firstOrNull { it.contains("googlevideo.com/videoplayback", ignoreCase = true) }
+            ?: candidates.firstOrNull()
     }
 
     fun extractOkRuHlsUrl(html: String): String? {
@@ -212,10 +319,13 @@ internal object AnimestreamParser {
     fun extractYear(text: String): Int? = titleYearRegex.find(text)?.value?.toIntOrNull()
 
     private fun cleanDecodedText(raw: String): String {
-        return Parser.unescapeEntities(raw, false)
-            .replace("\\u0026", "&")
+        val unicodeDecoded = Regex("""\\u([0-9a-fA-F]{4})""").replace(raw) { match ->
+            match.groupValues[1].toIntOrNull(16)?.toChar()?.toString() ?: match.value
+        }
+        return Parser.unescapeEntities(unicodeDecoded, false)
             .replace("\\/", "/")
             .replace("\\\"", "\"")
+            .replace("\\'", "'")
     }
 
     private fun absolutize(url: String, baseUrl: String): String {
@@ -269,8 +379,22 @@ internal class AnimestreamScraper(
         val doc = Jsoup.parse(response.body, response.finalUrl)
 
         var episodes = AnimestreamParser.parseEpisodeItems(response.body, response.finalUrl)
-        if (episodes.isEmpty() && response.body.contains("data-page")) {
-            episodes = AnimestreamParser.parseSamehadakuTopEpisodes(response.body, response.finalUrl)
+        if (response.body.contains("data-page")) {
+            val topEpisodes = AnimestreamParser.parseSamehadakuTopEpisodes(response.body, response.finalUrl)
+            if (topEpisodes.size > episodes.size) episodes = topEpisodes
+        }
+        if (episodes.size <= 1) {
+            val firstEpisodeUrl = episodes.firstOrNull()?.data?.takeIf { it.startsWith("http", ignoreCase = true) }
+            if (!firstEpisodeUrl.isNullOrBlank()) {
+                val episodeResponse = runCatching { ScraperHttp.get(firstEpisodeUrl) }.getOrNull()
+                if (episodeResponse != null && episodeResponse.body.contains("data-page")) {
+                    val topEpisodes = AnimestreamParser.parseSamehadakuTopEpisodes(
+                        episodeResponse.body,
+                        episodeResponse.finalUrl
+                    )
+                    if (topEpisodes.size > episodes.size) episodes = topEpisodes
+                }
+            }
         }
 
         val title = doc.selectFirst("h1")?.text()?.trim().orEmpty()
@@ -306,16 +430,20 @@ internal class AnimestreamScraper(
         if (content.startsWith("samehadaku-top:")) {
             resolveSamehadakuTopStream(content.removePrefix("samehadaku-top:"), streams)
         } else {
-            val response = ScraperHttp.get(content)
+            val response = runCatching { ScraperHttp.get(content) }.getOrNull()
+                ?: return@withContext StreamResult(streams = emptyList())
             val embeds = AnimestreamParser.parseRawEmbeds(response.body, response.finalUrl)
                 .filter { isSupportedEmbed(it.second) }
-            val resolved = embeds.map { (label, embedUrl) ->
-                async(Dispatchers.IO) {
-                    val source = resolveEmbed(embedUrl, content) ?: return@async null
-                    source.copy(serverName = "$providerName • $label")
+            streams.addAll(resolveEmbedsFast(embeds, content, 4_500L))
+
+            if (response.body.contains("data-page")) {
+                val slugNumber = Regex("""episode[-_ ]?(\d+)""", RegexOption.IGNORE_CASE)
+                    .find(content)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                val entries = AnimestreamParser.parseSamehadakuTopEpisodeStreamEntries(response.body, slugNumber)
+                if (entries.isNotEmpty()) {
+                    resolveTopEntries(entries, response.finalUrl, streams)
                 }
-            }.awaitAll().filterNotNull()
-            streams.addAll(resolved)
+            }
         }
 
         StreamResult(streams = streams.distinctBy { it.url })
@@ -327,32 +455,67 @@ internal class AnimestreamScraper(
         val pageUrl = payload.substring(0, separator)
         val episodeNumber = payload.substring(separator + 1).toIntOrNull() ?: return
         val response = runCatching { ScraperHttp.get(pageUrl) }.getOrNull() ?: return
-        val doc = Jsoup.parse(response.body, response.finalUrl)
-        val raw = doc.selectFirst("[data-page]")?.attr("data-page") ?: return
-        val root = runCatching {
-            json.parseToJsonElement(Parser.unescapeEntities(raw, false)).jsonObject
-        }.getOrNull() ?: return
-        val episodes = root["props"]?.jsonObject?.get("anime")?.jsonObject?.get("episodes") as? JsonArray
-        val episode = episodes?.mapNotNull { it as? JsonObject }?.firstOrNull { element ->
-            ((element["number"] as? JsonPrimitive)?.intOrNull ?: -1) == episodeNumber
-        } ?: return
-        val videoUrl = (episode["video_url"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
-        if (videoUrl.isNotBlank()) {
-            val mediaResponse = runCatching { ScraperHttp.get(videoUrl, referer = "https://samehadaku.top/") }.getOrNull()
-            val direct = mediaResponse?.body?.let { AnimestreamParser.extractDesustreamUrl(it) }
-            if (!direct.isNullOrBlank()) {
-                out.add(buildStream("Samehadaku • Desustream", direct, "https://samehadaku.top/"))
+        val entries = AnimestreamParser.parseSamehadakuTopEpisodeStreamEntries(response.body, episodeNumber)
+        if (entries.isNotEmpty()) {
+            resolveTopEntries(entries, response.finalUrl, out)
+        }
+    }
+
+    private suspend fun resolveTopEntries(
+        entries: List<Pair<String, String>>,
+        pageUrl: String,
+        out: MutableList<StreamSource>
+    ) {
+        val filtered = entries.filterNot { it.second.contains("mega.nz", ignoreCase = true) }
+        out.addAll(resolveEmbedsFast(filtered, pageUrl, 4_500L))
+    }
+
+    private suspend fun resolveEmbedsFast(
+        entries: List<Pair<String, String>>,
+        referer: String,
+        maxWaitMs: Long
+    ): List<StreamSource> = coroutineScope {
+        if (entries.isEmpty()) return@coroutineScope emptyList()
+        val channel = Channel<StreamSource>(Channel.UNLIMITED)
+        val jobs = entries.map { (label, url) ->
+            launch(Dispatchers.IO) {
+                val source = withTimeoutOrNull(6_000L) { resolveEmbed(url, referer) }
+                if (source != null) {
+                    channel.send(source.copy(serverName = "$providerName • $label"))
+                }
             }
         }
+        val results = mutableListOf<StreamSource>()
+        val first = withTimeoutOrNull(maxWaitMs) { channel.receive() }
+        if (first != null) {
+            results.add(first)
+            while (true) {
+                val extra = channel.tryReceive().getOrNull() ?: break
+                results.add(extra)
+            }
+        }
+        jobs.forEach { it.cancel() }
+        channel.close()
+        results
     }
 
     private fun isSupportedEmbed(url: String): Boolean {
         val lower = url.lowercase()
+        if (!lower.startsWith("http")) return false
         return lower.contains("blogger.com/video") ||
             lower.contains("ok.ru/video") ||
             lower.contains("dailymotion.com") ||
             lower.contains("dai.ly") ||
-            lower.contains("desustream.net") ||
+            lower.contains("desustream.") ||
+            lower.contains("minochinos.") ||
+            lower.contains("callistanise.") ||
+            lower.contains("rubyvidhub.") ||
+            lower.contains("hgcloud.") ||
+            lower.contains("nunadrama.") ||
+            lower.contains("rpmplay.") ||
+            lower.contains("mp4upload.") ||
+            lower.contains("mega.nz") ||
+            lower.contains("short.icu") ||
             lower.contains(".m3u8") ||
             lower.contains(".mp4")
     }
@@ -361,13 +524,17 @@ internal class AnimestreamScraper(
         val lower = embedUrl.lowercase()
         return when {
             lower.contains("blogger.com/video") -> {
-                val body = runCatching { ScraperHttp.get(embedUrl, referer = referer).body }.getOrNull() ?: return null
-                val direct = AnimestreamParser.extractBloggerDirectUrl(body) ?: return null
+                val response = runCatching { ScraperHttp.get(embedUrl, referer = referer) }.getOrNull() ?: return null
+                val direct = AnimestreamParser.extractBloggerDirectUrl(response.body)
+                    ?: AnimestreamParser.extractDirectMediaUrl(response.body, response.finalUrl)
+                    ?: return null
                 buildStream("Blogger", direct, "https://www.blogger.com/")
             }
             lower.contains("ok.ru/videoembed") || lower.contains("ok.ru/video/") -> {
-                val body = runCatching { ScraperHttp.get(embedUrl, referer = referer).body }.getOrNull() ?: return null
-                val direct = AnimestreamParser.extractOkRuHlsUrl(body) ?: return null
+                val response = runCatching { ScraperHttp.get(embedUrl, referer = referer) }.getOrNull() ?: return null
+                val direct = AnimestreamParser.extractOkRuHlsUrl(response.body)
+                    ?: AnimestreamParser.extractDirectMediaUrl(response.body, response.finalUrl)
+                    ?: return null
                 buildStream("OK.ru", direct, "https://ok.ru/")
             }
             lower.contains("dailymotion.com") || lower.contains("dai.ly") -> {
@@ -381,16 +548,47 @@ internal class AnimestreamScraper(
                 val direct = AnimestreamParser.extractDailymotionHlsUrl(body) ?: return null
                 buildStream("Dailymotion", direct, "https://www.dailymotion.com/")
             }
-            lower.contains("desustream.net") -> {
-                val body = runCatching { ScraperHttp.get(embedUrl, referer = referer).body }.getOrNull() ?: return null
-                val direct = AnimestreamParser.extractDesustreamUrl(body) ?: return null
-                buildStream("Desustream", direct, embedUrl)
+            lower.contains("desustream.") || lower.contains("mp4upload.") || lower.contains("mega.nz") -> {
+                val candidates = linkedSetOf<String>()
+                when {
+                    lower.contains("desustream.info") -> {
+                        candidates.add(embedUrl.replace("desustream.info", "desustream.net"))
+                        candidates.add(embedUrl.replace("desustream.info", "desustream.com"))
+                        candidates.add(embedUrl)
+                    }
+                    lower.contains("desustream.com") -> {
+                        candidates.add(embedUrl.replace("desustream.com", "desustream.net"))
+                        candidates.add(embedUrl)
+                    }
+                    else -> candidates.add(embedUrl)
+                }
+                for (candidate in candidates) {
+                    val response = runCatching { ScraperHttp.get(candidate, referer = referer) }.getOrNull() ?: continue
+                    val direct = AnimestreamParser.extractDesustreamUrl(response.body)
+                        ?: AnimestreamParser.extractDirectMediaUrl(response.body, response.finalUrl)
+                        ?: continue
+                    return buildStream("Desustream", direct, response.finalUrl)
+                }
+                null
             }
             lower.contains(".m3u8") || lower.contains(".mp4") -> {
                 buildStream("Direct", embedUrl, referer)
             }
-            else -> null
+            else -> resolveGenericEmbed(embedUrl, referer)
         }
+    }
+
+    private suspend fun resolveGenericEmbed(embedUrl: String, referer: String): StreamSource? {
+        val response = runCatching { ScraperHttp.get(embedUrl, referer = referer) }.getOrNull() ?: return null
+        val direct = AnimestreamParser.extractDirectMediaUrl(response.body, response.finalUrl) ?: return null
+        val server = when {
+            embedUrl.contains("blogger", ignoreCase = true) -> "Blogger"
+            embedUrl.contains("desustream", ignoreCase = true) -> "Desustream"
+            embedUrl.contains("mp4upload", ignoreCase = true) -> "MP4Upload"
+            embedUrl.contains("mega.nz", ignoreCase = true) -> "Mega"
+            else -> "Embed"
+        }
+        return buildStream(server, direct, response.finalUrl)
     }
 
     private fun buildStream(server: String, url: String, referer: String): StreamSource {
