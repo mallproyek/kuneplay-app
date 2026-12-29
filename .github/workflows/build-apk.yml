@@ -137,6 +137,9 @@ jobs:
             fi
           done
 
+      - name: Run core scraper and networking unit tests
+        run: ./gradlew :core:testDebugUnitTest --tests "com.kuneplay.app.core.scraper.*" --tests "com.kuneplay.app.core.network.PlayerPlaybackNetworkingTest" --no-daemon
+
       - name: Build debug APK
         run: ./gradlew :app:assembleDebug --no-daemon
 

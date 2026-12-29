@@ -93,6 +93,10 @@ class ScraperParserTest {
             "k6hSiu7ga2HmxDO5C5g",
             AnimestreamParser.extractDailymotionVideoId("https://geo.dailymotion.com/player/xid0t.html?video=k6hSiu7ga2HmxDO5C5g")
         )
+        assertEquals(
+            "k6W8cAW67maXdhKNSn0",
+            AnimestreamParser.extractDailymotionVideoId("https://player.nunadrama.sbs/index.php?video=k6W8cAW67maXdhKNSn0&autoplay=1&mute=1")
+        )
     }
 
     @Test

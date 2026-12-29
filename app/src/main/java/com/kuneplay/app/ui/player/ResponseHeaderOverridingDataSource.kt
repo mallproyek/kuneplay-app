@@ -206,9 +206,8 @@ class ResponseHeaderOverridingDataSource(
                         uriStr.contains("/a/") ||
                         uriStr.contains("_a.") ||
                         uriStr.contains("-a.") ||
-                        Regex("""(?:init|chunk)[-_]stream[1-9]""").containsMatchIn(uriStr) ||
                         Regex("""[-_/]a(?:udio)?[-_\d.]""").containsMatchIn(uriStr) ||
-                        Regex("""track[-_]?(?:a|audio|[1-9])""").containsMatchIn(uriStr)
+                        Regex("""track[-_]?(?:a|audio)""").containsMatchIn(uriStr)
 
                 if (isAudioSegment) {
                     headers["Content-Type"] = listOf("audio/mp4")
@@ -221,8 +220,6 @@ class ResponseHeaderOverridingDataSource(
                         uriStr.contains("-v.") ||
                         path.endsWith(".mp4") ||
                         uriStr.contains(".mp4?") ||
-                        uriStr.contains("init-stream") ||
-                        uriStr.contains("chunk-stream") ||
                         Regex("""track[-_]?(?:v|video)""").containsMatchIn(uriStr)
 
                 if (isVideoSegment) {
@@ -230,7 +227,8 @@ class ResponseHeaderOverridingDataSource(
                     return headers
                 }
 
-                // Do not blindly force video/mp4 on ambiguous .m4s segments; remove Content-Type to let Media3 sniff moov/moof boxes
+                // Do not blindly force video/mp4 or audio/mp4 on DASH init-streamN/chunk-streamN .m4s segments;
+                // remove generic Content-Type so Media3 uses the authoritative MPD XML mimeType and sniffs moov/moof boxes.
                 headers.remove("Content-Type")
                 return headers
             }

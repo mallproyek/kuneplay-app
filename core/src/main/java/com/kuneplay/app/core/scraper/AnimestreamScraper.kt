@@ -489,9 +489,15 @@ internal class AnimestreamScraper(
         val first = withTimeoutOrNull(maxWaitMs) { channel.receive() }
         if (first != null) {
             results.add(first)
-            while (true) {
-                val extra = channel.tryReceive().getOrNull() ?: break
-                results.add(extra)
+            // Beri jendela singkat agar mirror paralel lain ikut terkumpul
+            // sehingga URL pertama yang mungkin 403 saat validasi tidak mematikan mirror yang sehat.
+            withTimeoutOrNull(1_200L) {
+                while (results.size < 6) {
+                    val extra = channel.receive()
+                    if (results.none { it.url == extra.url }) {
+                        results.add(extra)
+                    }
+                }
             }
         }
         jobs.forEach { it.cancel() }
@@ -537,16 +543,28 @@ internal class AnimestreamScraper(
                     ?: return null
                 buildStream("OK.ru", direct, "https://ok.ru/")
             }
-            lower.contains("dailymotion.com") || lower.contains("dai.ly") -> {
-                val videoId = AnimestreamParser.extractDailymotionVideoId(embedUrl) ?: return null
-                val body = runCatching {
-                    ScraperHttp.get(
-                        "https://www.dailymotion.com/player/metadata/video/$videoId",
-                        referer = "https://geo.dailymotion.com/"
-                    ).body
-                }.getOrNull() ?: return null
-                val direct = AnimestreamParser.extractDailymotionHlsUrl(body) ?: return null
-                buildStream("Dailymotion", direct, "https://www.dailymotion.com/")
+            lower.contains("dailymotion.com") || lower.contains("dai.ly") || lower.contains("nunadrama.") -> {
+                val videoId = AnimestreamParser.extractDailymotionVideoId(embedUrl)
+                if (videoId != null) {
+                    val body = runCatching {
+                        ScraperHttp.get(
+                            "https://www.dailymotion.com/player/metadata/video/$videoId",
+                            referer = "https://geo.dailymotion.com/"
+                        ).body
+                    }.getOrNull()
+                    val direct = body?.let { AnimestreamParser.extractDailymotionHlsUrl(it) }
+                    if (direct != null) {
+                        buildStream("Dailymotion", direct, "https://www.dailymotion.com/")
+                    } else if (lower.contains("nunadrama.")) {
+                        resolveGenericEmbed(embedUrl, referer)
+                    } else {
+                        null
+                    }
+                } else if (lower.contains("nunadrama.")) {
+                    resolveGenericEmbed(embedUrl, referer)
+                } else {
+                    null
+                }
             }
             lower.contains("desustream.") || lower.contains("mp4upload.") || lower.contains("mega.nz") -> {
                 val candidates = linkedSetOf<String>()
