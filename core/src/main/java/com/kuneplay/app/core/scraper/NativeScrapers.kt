@@ -22,6 +22,7 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Provider native Kotlin untuk sumber Indonesia + global:
  * - MovieBox (film, series, anime & donghua)
+ * - AniFam (anime & donghua via API anifam.net)
  * - Otakudesu (anime)
  * - Samehadaku (anime)
  * - Anichin (donghua)
@@ -111,6 +112,7 @@ object NativeScrapers {
 
     fun createAll(): List<UniversalPlugin> = listOf(
         MovieBoxProvider(),
+        AnifamProvider(),
         AnimestreamProvider(
             name = "Otakudesu",
             mainUrl = "https://otakudesu.li",
@@ -137,7 +139,10 @@ object NativeScrapers {
     }
 
     fun isNative(plugin: UniversalPlugin?): Boolean =
-        plugin is MovieBoxProvider || plugin is AnimestreamProvider || plugin is Lk21Provider
+        plugin is MovieBoxProvider ||
+            plugin is AnifamProvider ||
+            plugin is AnimestreamProvider ||
+            plugin is Lk21Provider
 
     fun recordSearchResults(providerName: String, query: String, items: List<MediaItem>) {
         if (items.isEmpty()) return
