@@ -1067,11 +1067,8 @@ class PlayerViewModel(
                         "duration=${p?.duration} playWhenReady=${p?.playWhenReady} source=${sanitizeUrlForDiagnostics(activePlaybackSource?.url.orEmpty())}"
                 )
                 if (playbackState == Player.STATE_READY) {
+                    cancelStartupWatchdog()
                     cancelLoadWatchdog()
-                    val hasVideoTrack = p?.currentTracks?.groups?.any { it.type == C.TRACK_TYPE_VIDEO } == true
-                    if (videoFrameRendered || !hasVideoTrack) {
-                        cancelStartupWatchdog()
-                    }
                 }
                 when (playbackState) {
                     Player.STATE_BUFFERING -> {
@@ -1182,10 +1179,6 @@ class PlayerViewModel(
 
             override fun onRenderedFirstFrame() {
                 android.util.Log.d("PlayerViewModel", "onRenderedFirstFrame: First video frame rendered successfully")
-                android.util.Log.i(
-                    "PlayerDiag",
-                    "FIRST_FRAME server=${activePlaybackSource?.serverName} source=${sanitizeUrlForDiagnostics(activePlaybackSource?.url.orEmpty())}"
-                )
                 cancelStartupWatchdog()
                 cancelLoadWatchdog()
                 videoFrameRendered = true
@@ -1940,17 +1933,14 @@ class PlayerViewModel(
         startupWatchdogJob = viewModelScope.launch {
             delay(startupWatchdogTimeoutMs)
             val p = exoPlayer ?: return@launch
-            if (videoFrameRendered) return@launch
-            val hasVideoTrack = p.currentTracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }
-            if (p.playbackState == Player.STATE_READY && !hasVideoTrack) return@launch
+            if (videoFrameRendered || p.playbackState == Player.STATE_READY) return@launch
             if (activePlaybackSource?.url != source.url) return@launch
             val elapsed = System.currentTimeMillis() - startedAt
-            val tag = if (p.playbackState == Player.STATE_READY && hasVideoTrack) "NO_FIRST_FRAME" else "STARTUP_WATCHDOG"
-            val detail = "tag=$tag elapsed=${elapsed}ms state=${playerStateName(p.playbackState)} hasVideo=$hasVideoTrack firstFrame=$videoFrameRendered " +
-                "isLoading=${_uiState.value.isLoading} isBuffering=${_uiState.value.isBuffering} pos=${p.currentPosition} buffered=${p.bufferedPosition} " +
+            val detail = "elapsed=${elapsed}ms state=${playerStateName(p.playbackState)} isLoading=${_uiState.value.isLoading} " +
+                "isBuffering=${_uiState.value.isBuffering} pos=${p.currentPosition} buffered=${p.bufferedPosition} " +
                 "duration=${p.duration} playWhenReady=${p.playWhenReady} source=${sanitizeUrlForDiagnostics(source.url)} " +
                 "server=${source.serverName} ${playbackErrorDiagnostics(p.playerError)}"
-            android.util.Log.w("PlayerDiag", "$tag $detail")
+            android.util.Log.w("PlayerDiag", "STARTUP_WATCHDOG $detail")
             handleStartupWatchdogTimeout(source, elapsed, detail)
         }
     }
@@ -2049,9 +2039,7 @@ class PlayerViewModel(
                 cancelStartupWatchdog()
                 startupWatchdogJob = viewModelScope.launch {
                     delay(10_000L)
-                    val p = exoPlayer
-                    val isReadyOrRendered = videoFrameRendered || (p != null && p.playbackState == Player.STATE_READY)
-                    if (!isReadyOrRendered && _uiState.value.availableServers.none { it.id !in failedServerIds }) {
+                    if (!hasStartedPlayback && _uiState.value.availableServers.none { it.id !in failedServerIds }) {
                         android.util.Log.w("PlayerDiag", "FALLBACK_STREAM_WAIT_TIMEOUT $errorDetail")
                         failPlaybackWithDiagnostics("Sumber video gagal dan tidak ada sumber alternatif", errorDetail)
                     }
@@ -6346,11 +6334,6 @@ class PlayerViewModel(
         if (currentServer != null) {
             failedServerIds.add(currentServer.id)
         }
-        playbackRecoveryAttempts++
-        if (playbackRecoveryAttempts > maxPlaybackRecoveryAttempts) {
-            failPlaybackWithDiagnostics("Semua sumber video gagal diputar", reason)
-            return
-        }
         val otherServers = _uiState.value.availableServers
             .filter { it.id !in failedServerIds }
             .sortedBy { if (it.healthCategory == ServerHealthCategory.UNWATCHABLE) 1 else 0 }
@@ -6372,9 +6355,7 @@ class PlayerViewModel(
                 cancelStartupWatchdog()
                 startupWatchdogJob = viewModelScope.launch {
                     delay(10_000L)
-                    val p = exoPlayer
-                    val isReadyOrRendered = videoFrameRendered || (p != null && p.playbackState == Player.STATE_READY)
-                    if (!isReadyOrRendered && _uiState.value.availableServers.none { it.id !in failedServerIds }) {
+                    if (!hasStartedPlayback && _uiState.value.availableServers.none { it.id !in failedServerIds }) {
                         android.util.Log.w("PlayerDiag", "FAILOVER_WAIT_TIMEOUT reason=$reason")
                         failPlaybackWithDiagnostics("Sumber video gagal diputar", reason)
                     }
@@ -6386,7 +6367,6 @@ class PlayerViewModel(
                     it.copy(
                         isLoading = false,
                         isBuffering = false,
-                        isPlaying = false,
                         userError = com.kuneplay.app.ui.util.UserError.SourceUnavailable,
                         errorMessage = "Sumber video gagal diputar: $reason"
                     )
