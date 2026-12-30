@@ -4,6 +4,10 @@ import com.kuneplay.app.core.addons.*
 import com.kuneplay.app.core.matcher.MatchScorer
 import com.kuneplay.app.core.model.*
 import com.kuneplay.app.core.network.DohDns
+import com.kuneplay.app.core.provider.ProviderCallResult
+import com.kuneplay.app.core.provider.ProviderCategory
+import com.kuneplay.app.core.provider.ProviderManager
+import com.kuneplay.app.core.provider.valueOrNull
 import com.kuneplay.app.core.registry.PluginRegistry
 import com.kuneplay.app.core.util.TmdbBridge
 import com.kuneplay.app.core.util.TmdbMediaExtrasClient
@@ -29,6 +33,11 @@ private const val GLOBAL_TMDB_SEARCH_TIMEOUT_MS = 4_800L
 private const val GLOBAL_PLUGIN_SEARCH_TIMEOUT_MS = 3_500L
 private const val GLOBAL_ADDON_SEARCH_TIMEOUT_MS = 4_000L
 private const val GLOBAL_SECONDARY_SEARCH_CAP_MS = 4_500L
+private const val SCOPED_PLUGIN_SEARCH_TIMEOUT_MS = 15_000L
+private const val PROVIDER_DETAILS_TIMEOUT_MS = 15_000L
+private const val PROVIDER_CAST_TIMEOUT_MS = 10_000L
+private const val PROVIDER_DIRECT_STREAM_TIMEOUT_MS = 25_000L
+private const val PROVIDER_LOGO_TIMEOUT_MS = 8_000L
 private const val SEARCH_CACHE_TTL_MS = 24L * 60L * 60L * 1000L
 private const val MAX_SEARCH_CACHE_ENTRIES = 160
 private val NORMALIZE_TITLE_PUNCT_REGEX = Regex("""[:'\u2019\-.,!?/]+""")
@@ -110,7 +119,8 @@ private fun mergeSearchDuplicateFields(canonical: MediaItem, duplicate: MediaIte
  * High-level unified data broker connecting ViewModels and UI layers to active or global streaming providers.
  */
 open class ProviderRepository(
-    val registry: PluginRegistry = PluginRegistry.Default
+    val registry: PluginRegistry = PluginRegistry.Default,
+    val providerManager: ProviderManager = ProviderManager(registry)
 ) {
     private data class CachedSearchEntry(
         val timestampMs: Long,
@@ -341,8 +351,14 @@ open class ProviderRepository(
      */
     suspend fun search(query: String, isGlobal: Boolean = false): List<MediaItem> = withContext(Dispatchers.IO) {
         if (!isGlobal) {
-            val currentPlugin = registry.activePlugin.value
-            return@withContext currentPlugin.search(query).map { item ->
+            val currentPlugin = providerManager.resolveProvider(category = ProviderCategory.ALL)
+                ?: registry.activePlugin.value
+            val result = providerManager.runIsolated(
+                provider = currentPlugin,
+                operation = "search",
+                timeoutMs = SCOPED_PLUGIN_SEARCH_TIMEOUT_MS
+            ) { currentPlugin.search(query) }
+            return@withContext result.valueOrNull().orEmpty().map { item ->
                 if (item.provider == null) item.copy(provider = currentPlugin.name) else item
             }
         }
@@ -813,19 +829,16 @@ open class ProviderRepository(
         skipNuvioCatalog: Boolean = true
     ): Deferred<List<MediaItem>> =
         async(Dispatchers.IO) {
-            val registered = registry.plugins.value
+            val registered = providerManager.enabledProviders()
             val pluginDeferreds = registered.map { plugin ->
                 async(Dispatchers.IO) {
                     searchGate.withPermit {
-                        try {
-                            withTimeoutOrNull(GLOBAL_PLUGIN_SEARCH_TIMEOUT_MS) {
-                                plugin.search(query).map { item ->
-                                    if (item.provider == null) item.copy(provider = plugin.name) else item
-                                }
-                            } ?: emptyList()
-                        } catch (e: Exception) {
-                            if (e is CancellationException) throw e
-                            emptyList()
+                        providerManager.runIsolated(
+                            provider = plugin,
+                            operation = "search",
+                            timeoutMs = GLOBAL_PLUGIN_SEARCH_TIMEOUT_MS
+                        ) { plugin.search(query) }.valueOrNull().orEmpty().map { item ->
+                            if (item.provider == null) item.copy(provider = plugin.name) else item
                         }
                     }
                 }
@@ -915,6 +928,36 @@ open class ProviderRepository(
             enabledAddons = getEnabledAddonsSnapshot(),
             httpGet = addonHttpGet
         )?.logoUrl?.takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * Loads provider details through the manager with category routing and per-provider
+     * failure isolation. Failed providers are skipped when another compatible provider exists.
+     */
+    private suspend fun loadProviderDetails(
+        mediaItem: MediaItem,
+        targetName: String?,
+        category: ProviderCategory
+    ): MediaDetail {
+        val candidates = providerManager.resolveCandidates(category, targetName)
+            .ifEmpty {
+                listOf(targetName?.let { registry.getPlugin(it) } ?: registry.activePlugin.value)
+            }
+        var lastFailure: ProviderCallResult.Failure? = null
+        for (candidate in candidates) {
+            when (val result = providerManager.runIsolated(
+                provider = candidate,
+                operation = "details",
+                timeoutMs = PROVIDER_DETAILS_TIMEOUT_MS
+            ) {
+                candidate.getDetails(mediaItem)
+            }) {
+                is ProviderCallResult.Success -> return result.value
+                is ProviderCallResult.Failure -> lastFailure = result
+            }
+        }
+        throw lastFailure?.cause
+            ?: IllegalStateException(lastFailure?.message ?: "No provider available for details")
     }
 
     /**
@@ -1218,8 +1261,11 @@ open class ProviderRepository(
                 )
             }
         }
-        val targetPlugin = targetName?.let { registry.getPlugin(it) } ?: registry.activePlugin.value
-        val rawDetail = targetPlugin.getDetails(mediaItem)
+        val rawDetail = loadProviderDetails(
+            mediaItem = mediaItem,
+            targetName = targetName,
+            category = ProviderCategory.fromMediaType(mediaItem.type)
+        )
 
         // Enrich details with trailer, logo, cast, genres, and TMDB bridge metadata if needed
         val needsEnrichment = (
@@ -1576,9 +1622,16 @@ open class ProviderRepository(
         providerName: String? = null
     ): List<CastMember> = withContext(Dispatchers.IO) {
         val targetName = providerName
-        val targetPlugin = targetName?.let { registry.getPlugin(it) } ?: registry.activePlugin.value
+        val targetPlugin = providerManager.resolveProvider(
+            requestedProvider = targetName,
+            category = ProviderCategory.fromMediaType(type)
+        ) ?: registry.activePlugin.value
         try {
-            targetPlugin.fetchCast(mediaId, imdbId, type)
+            providerManager.runIsolated(
+                provider = targetPlugin,
+                operation = "cast",
+                timeoutMs = PROVIDER_CAST_TIMEOUT_MS
+            ) { targetPlugin.fetchCast(mediaId, imdbId, type) }.valueOrNull().orEmpty()
         } catch (_: Throwable) {
             emptyList()
         }
@@ -1667,11 +1720,14 @@ open class ProviderRepository(
         // Provider native Kotlin (Otakudesu/Samehadaku/Anichin/LK21) dipakai langsung,
         // termasuk fallback cari otomatis berdasarkan judul saat item berasal dari katalog TMDB.
         val requestedProvider = providerName?.trim()?.takeIf { it.isNotBlank() }
-        val nativeCandidate = if (requestedProvider != null) {
-            registry.getPlugin(requestedProvider)
-        } else {
-            registry.activePlugin.value
-        }
+        val providerCategory = ProviderCategory.fromMediaTypeLabel(
+            mediaType = mediaType,
+            hasEpisodicContext = isTv
+        )
+        val nativeCandidate = providerManager.resolveProvider(
+            requestedProvider = requestedProvider,
+            category = providerCategory
+        ) ?: registry.activePlugin.value
         val isNativeProvider = com.kuneplay.app.core.scraper.NativeScrapers.isNative(nativeCandidate)
         val isCatalogProvider = requestedProvider == null ||
             requestedProvider.equals("tmdb", ignoreCase = true) ||
@@ -1679,13 +1735,24 @@ open class ProviderRepository(
             requestedProvider.equals("universal", ignoreCase = true)
         if (isNativeProvider || (isCatalogProvider && !title.isNullOrBlank())) {
             try {
+                var directFailure: String? = null
                 var nativeResult = if (isNativeProvider &&
                     (episodeData.contains("://") ||
                         episodeData.startsWith("samehadaku-top:") ||
                         episodeData.startsWith("mbx:") ||
                         episodeData.startsWith("afm:"))
                 ) {
-                    nativeCandidate!!.getStreamLinks(episodeData)
+                    when (val directResult = providerManager.runIsolated(
+                        provider = nativeCandidate,
+                        operation = "stream",
+                        timeoutMs = PROVIDER_DIRECT_STREAM_TIMEOUT_MS
+                    ) { nativeCandidate.getStreamLinks(episodeData) }) {
+                        is ProviderCallResult.Success -> directResult.value
+                        is ProviderCallResult.Failure -> {
+                            directFailure = directResult.message
+                            StreamResult(streams = emptyList())
+                        }
+                    }
                 } else {
                     StreamResult(streams = emptyList())
                 }
@@ -1729,18 +1796,18 @@ open class ProviderRepository(
                 }
                 if (nativeResult.streams.isNotEmpty()) {
                     nativeResult.streams.forEach { source ->
-                        send(StreamEmission.SourceFound(source.copy(addonName = source.addonName ?: nativeCandidate?.name)))
+                        send(StreamEmission.SourceFound(source.copy(addonName = source.addonName ?: nativeCandidate.name)))
                     }
                     nativeResult.subtitles.forEach { send(StreamEmission.SubtitleFound(it)) }
                     return@channelFlow
                 }
                 if (isNativeProvider || isCatalogProvider) {
-                    send(StreamEmission.StatusUpdate(nativeCandidate?.name ?: "Native", "Stream tidak ditemukan"))
+                    send(StreamEmission.StatusUpdate(nativeCandidate.name, directFailure ?: "Stream tidak ditemukan"))
                     return@channelFlow
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                send(StreamEmission.StatusUpdate(nativeCandidate?.name ?: "Native", e.message ?: "Gagal mengambil stream"))
+                send(StreamEmission.StatusUpdate(nativeCandidate.name, e.message ?: "Gagal mengambil stream"))
                 if (isNativeProvider || isCatalogProvider) return@channelFlow
             }
         }
@@ -1895,20 +1962,21 @@ open class ProviderRepository(
     suspend fun getDownloadLinks(episodeData: String, providerName: String? = null): List<DownloadOption> = withContext(Dispatchers.IO) {
         val targetName = providerName
         if (targetName.isNullOrBlank() || targetName.equals("tmdb", ignoreCase = true) || targetName.equals("all", ignoreCase = true)) {
-            val active = registry.activePlugin.value
-            val direct = try {
-                active.getDownloadLinks(episodeData)
-            } catch (_: Throwable) {
-                emptyList<DownloadOption>()
-            }
+            val active = providerManager.resolveProvider(category = ProviderCategory.ALL)
+                ?: registry.activePlugin.value
+            val direct = providerManager.runIsolated(
+                provider = active,
+                operation = "downloads"
+            ) { active.getDownloadLinks(episodeData) }.valueOrNull().orEmpty()
             return@withContext direct.filter { it.url.isNotBlank() && it.url.startsWith("http") }.distinctBy { it.url }
         }
-        val targetPlugin = targetName.let { registry.getPlugin(it) } ?: registry.activePlugin.value
-        try {
-            targetPlugin.getDownloadLinks(episodeData).filter { it.url.isNotBlank() && it.url.startsWith("http") }.distinctBy { it.url }
-        } catch (_: Throwable) {
-            emptyList()
-        }
+        val targetPlugin = providerManager.resolveProvider(targetName, ProviderCategory.ALL)
+            ?: registry.activePlugin.value
+        val direct = providerManager.runIsolated(
+            provider = targetPlugin,
+            operation = "downloads"
+        ) { targetPlugin.getDownloadLinks(episodeData) }.valueOrNull().orEmpty()
+        direct.filter { it.url.isNotBlank() && it.url.startsWith("http") }.distinctBy { it.url }
     }
 
     /**
@@ -1917,11 +1985,16 @@ open class ProviderRepository(
     suspend fun resolveLogo(mediaItem: MediaItem, providerName: String? = null): String? = withContext(Dispatchers.IO) {
         if (!mediaItem.logoUrl.isNullOrBlank()) return@withContext mediaItem.logoUrl
         val targetName = providerName ?: mediaItem.provider
-        val targetPlugin = targetName?.let { registry.getPlugin(it) } ?: registry.activePlugin.value
-        try {
-            val logo = targetPlugin.resolveLogo(mediaItem)
-            if (!logo.isNullOrBlank()) return@withContext logo
-        } catch (_: Throwable) {}
+        val targetPlugin = providerManager.resolveProvider(
+            requestedProvider = targetName,
+            category = ProviderCategory.fromMediaType(mediaItem.type)
+        ) ?: registry.activePlugin.value
+        val logo = providerManager.runIsolated(
+            provider = targetPlugin,
+            operation = "logo",
+            timeoutMs = PROVIDER_LOGO_TIMEOUT_MS
+        ) { targetPlugin.resolveLogo(mediaItem) }.valueOrNull()
+        if (!logo.isNullOrBlank()) return@withContext logo
 
         // Fallback to TMDB Bridge
         try {
@@ -1951,7 +2024,10 @@ open class ProviderRepository(
      */
     suspend fun resolveHeroItem(mediaItem: MediaItem, providerName: String? = null): MediaItem = withContext(Dispatchers.IO) {
         val targetName = providerName ?: mediaItem.provider
-        val targetPlugin = targetName?.let { registry.getPlugin(it) } ?: registry.activePlugin.value
+        val targetPlugin = providerManager.resolveProvider(
+            requestedProvider = targetName,
+            category = ProviderCategory.fromMediaType(mediaItem.type)
+        ) ?: registry.activePlugin.value
         var currentItem = mediaItem
 
         val metadataClient = metadataClientFactory()
@@ -1999,13 +2075,15 @@ open class ProviderRepository(
 
         // 2. Fallback to plugin resolveLogo only if logoUrl is still blank
         if (currentItem.logoUrl.isNullOrBlank()) {
-            try {
-                val logo = targetPlugin.resolveLogo(currentItem)
-                val isBogusMetahub = logo?.contains(Regex("""metahub\.space/logo/medium/\d+/img\.png""")) == true
-                if (!logo.isNullOrBlank() && !isBogusMetahub) {
-                    currentItem = currentItem.copy(logoUrl = logo)
-                }
-            } catch (_: Throwable) {}
+            val logo = providerManager.runIsolated(
+                provider = targetPlugin,
+                operation = "logo",
+                timeoutMs = PROVIDER_LOGO_TIMEOUT_MS
+            ) { targetPlugin.resolveLogo(currentItem) }.valueOrNull()
+            val isBogusMetahub = logo?.contains(Regex("""metahub\.space/logo/medium/\d+/img\.png""")) == true
+            if (!logo.isNullOrBlank() && !isBogusMetahub) {
+                currentItem = currentItem.copy(logoUrl = logo)
+            }
         }
 
         currentItem
