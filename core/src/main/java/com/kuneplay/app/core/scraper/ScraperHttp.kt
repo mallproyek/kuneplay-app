@@ -18,7 +18,8 @@ import kotlin.coroutines.resumeWithException
 internal data class ScraperHttpResponse(
     val finalUrl: String,
     val body: String,
-    val code: Int
+    val code: Int,
+    val headers: Map<String, String> = emptyMap()
 )
 
 internal data class ScraperProbeResult(
@@ -164,7 +165,25 @@ internal object ScraperHttp {
         url: String,
         body: String? = null,
         headers: Map<String, String> = emptyMap()
-    ): ScraperHttpResponse {
+    ): ScraperHttpResponse = execute(buildRequest(method, url, body, headers), throwOnHttpError = true)
+
+    /**
+     * Sama seperti [request], tetapi mengembalikan response non-2xx apa adanya beserta header,
+     * sehingga resolver dapat menangani 401/refresh token secara eksplisit.
+     */
+    suspend fun requestRaw(
+        method: String,
+        url: String,
+        body: String? = null,
+        headers: Map<String, String> = emptyMap()
+    ): ScraperHttpResponse = execute(buildRequest(method, url, body, headers), throwOnHttpError = false)
+
+    private fun buildRequest(
+        method: String,
+        url: String,
+        body: String?,
+        headers: Map<String, String>
+    ): Request {
         val builder = Request.Builder().url(url)
         headers.forEach { (key, value) -> builder.header(key, value) }
         val upper = method.uppercase()
@@ -177,10 +196,13 @@ internal object ScraperHttp {
         } else {
             builder.method(upper, null)
         }
-        return execute(builder.build())
+        return builder.build()
     }
 
-    private suspend fun execute(request: Request): ScraperHttpResponse =
+    private suspend fun execute(
+        request: Request,
+        throwOnHttpError: Boolean
+    ): ScraperHttpResponse =
         suspendCancellableCoroutine { continuation ->
             val call = client.newCall(request)
             continuation.invokeOnCancellation {
@@ -198,18 +220,24 @@ internal object ScraperHttp {
                     response.use { resp ->
                         try {
                             val body = resp.body?.string().orEmpty()
-                            if (!resp.isSuccessful) {
+                            if (!resp.isSuccessful && throwOnHttpError) {
                                 if (continuation.isActive) {
                                     continuation.resumeWithException(
                                         IllegalStateException("HTTP ${resp.code} saat mengambil ${request.url}")
                                     )
                                 }
                             } else if (continuation.isActive) {
+                                val responseHeaders = buildMap {
+                                    resp.headers.names().forEach { name ->
+                                        resp.header(name)?.let { value -> put(name, value) }
+                                    }
+                                }
                                 continuation.resume(
                                     ScraperHttpResponse(
                                         finalUrl = resp.request.url.toString(),
                                         body = body,
-                                        code = resp.code
+                                        code = resp.code,
+                                        headers = responseHeaders
                                     )
                                 )
                             }

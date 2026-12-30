@@ -577,6 +577,16 @@ internal object MovieBoxParser {
                 ?: "Auto"
             val isHls = manifestUrl.contains(".m3u8", ignoreCase = true) ||
                 format.equals("HLS", ignoreCase = true)
+            val isDash = manifestUrl.contains(".mpd", ignoreCase = true) ||
+                format.equals("DASH", ignoreCase = true)
+            val isMp4 = manifestUrl.contains(".mp4", ignoreCase = true) ||
+                format.equals("MP4", ignoreCase = true)
+            val container = when {
+                isHls -> StreamContainer.HLS
+                isDash -> StreamContainer.DASH
+                isMp4 -> StreamContainer.MP4
+                else -> StreamContainer.AUTO
+            }
             val headers = buildMap {
                 if (signCookie.isNotBlank()) put("Cookie", signCookie)
                 put("User-Agent", MovieBoxConstants.USER_AGENT)
@@ -594,9 +604,14 @@ internal object MovieBoxParser {
                     addonName = MovieBoxConstants.PROVIDER_NAME,
                     size = formatSize(stream.string("size")?.trim()?.toLongOrNull()),
                     codec = stream.string("codecName")?.trim()?.takeIf { it.isNotBlank() },
-                    container = if (isHls) StreamContainer.HLS else StreamContainer.DASH,
-                    isAdaptive = true,
-                    sourceType = if (isHls) "hls" else "dash"
+                    container = container,
+                    isAdaptive = isHls || isDash,
+                    sourceType = when (container) {
+                        StreamContainer.HLS -> "hls"
+                        StreamContainer.DASH -> "dash"
+                        StreamContainer.MP4 -> "mp4"
+                        else -> null
+                    }
                 )
             )
         }
@@ -680,7 +695,9 @@ internal object MovieBoxParser {
         val lower = url.lowercase(Locale.US)
         return lower.contains("b164fbfb4347792950bdfbfb563d39d9") ||
             lower.contains("/notice.mp4") ||
-            (lower.contains("macdn.aoneroom.com") && lower.contains("/other/"))
+            lower.contains("macdn.aoneroom.com") ||
+            lower.contains("please_update") ||
+            lower.contains("update_app")
     }
 
     fun resolveSubjectId(mediaItem: MediaItem): String {
@@ -833,6 +850,24 @@ internal object MovieBoxParser {
 internal class MovieBoxScraper(
     private val providerName: String = MovieBoxConstants.PROVIDER_NAME
 ) {
+    private val webResolver = MovieBoxWebResolver(
+        transport = ScraperHttpMovieBoxWebTransport,
+        mobileDetailFetcher = { subjectId -> fetchWebMobileDetail(subjectId) }
+    )
+
+    private suspend fun fetchWebMobileDetail(subjectId: String): MovieBoxWebMobileDetail? {
+        return try {
+            val root = MovieBoxApiClient.requestJson(
+                "/wefeed-mobile-bff/subject-api/get?subjectId=$subjectId"
+            )
+            MovieBoxWebContract.parseMobileDetail(root.toString())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     suspend fun getHomeCatalog(): List<CatalogRow> = withContext(Dispatchers.IO) {
         val tabConfigs = listOf(0 to 5, 2 to 3, 8 to 8)
         val fetched = tabConfigs.map { (tabId, _) ->
@@ -937,6 +972,19 @@ internal class MovieBoxScraper(
         val parsedPayload = MovieBoxParser.parseEpisodePayload(episodeData)
             ?: return@withContext StreamResult(streams = emptyList())
         val (subjectId, season, episode) = parsedPayload
+
+        // Prioritaskan web playback contract (stream penuh), lalu fallback ke API mobile lama.
+        val webResult = try {
+            webResolver.resolvePlayback(subjectId, season, episode)
+                ?.let { MovieBoxWebContract.toStreamResult(it, providerName) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
+        if (webResult != null && webResult.streams.isNotEmpty()) {
+            return@withContext webResult
+        }
 
         var playBody = runCatching {
             MovieBoxApiClient.requestJson(
