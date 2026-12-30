@@ -201,7 +201,7 @@ internal object ScraperHttp {
 
     private suspend fun execute(
         request: Request,
-        throwOnHttpError: Boolean
+        throwOnHttpError: Boolean = true
     ): ScraperHttpResponse =
         suspendCancellableCoroutine { continuation ->
             val call = client.newCall(request)

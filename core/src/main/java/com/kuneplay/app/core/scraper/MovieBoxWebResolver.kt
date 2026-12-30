@@ -243,14 +243,14 @@ internal object MovieBoxWebContract {
     }
 
     fun parsePlay(root: JsonObject, season: Int = 0, episode: Int = 0): MovieBoxWebPlay {
-        if (root.has("code")) {
+        if (root.containsKey("code")) {
             val code = root.int("code")
             if (code != null && code != 0 && code != 200) {
                 return MovieBoxWebPlay(emptyList(), emptyList())
             }
         }
         val data = root.obj("data") ?: root
-        if (data.has("hasResource") && !(data.flagLike("hasResource") ?: true)) {
+        if (data.containsKey("hasResource") && !(data.flagLike("hasResource") ?: true)) {
             return MovieBoxWebPlay(emptyList(), emptyList())
         }
         if (data.flagTrue("limited") || data.flagTrue("vipLocked")) {
