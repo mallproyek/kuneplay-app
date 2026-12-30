@@ -133,7 +133,7 @@ class ProviderManagerTest {
         val failure = result as ProviderCallResult.Failure
         assertTrue(failure.timedOut)
         assertTrue(failure.message.contains("timeout"))
-        assertEquals(1, manager.healthSnapshot()["MovieBox"]?.totalFailures)
+        assertEquals(1L, manager.healthSnapshot()["MovieBox"]?.totalFailures)
     }
 
     @Test
