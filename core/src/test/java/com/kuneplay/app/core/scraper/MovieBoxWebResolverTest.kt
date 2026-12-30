@@ -30,7 +30,7 @@ class MovieBoxWebResolverTest {
             "raw-slug_01",
             MovieBoxWebContract.detailPathFromDetailUrl("raw-slug_01")
         )
-        assertNull(MovieBoxWebContract.detailPathFromDetailUrl("bad slug/path"))
+        assertNull(MovieBoxWebContract.detailPathFromDetailUrl("bad*slug"))
 
         val playPath = MovieBoxWebContract.buildPlayPath(
             subjectId = "3380137095141441488",
