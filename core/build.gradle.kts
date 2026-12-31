@@ -3,6 +3,7 @@ import java.util.Properties
 plugins {
   alias(libs.plugins.android.library)
   alias(libs.plugins.kotlin.serialization)
+  alias(libs.plugins.google.devtools.ksp)
 }
 
 val envProperties = Properties().apply {
@@ -110,14 +111,20 @@ dependencies {
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.okhttp)
+  implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0")
   implementation(libs.logging.interceptor)
   implementation(libs.jsoup)
+  implementation(libs.retrofit)
+  implementation(libs.converter.moshi)
+  implementation(libs.moshi.kotlin)
+  ksp(libs.moshi.kotlin.codegen)
   implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.16.1")
   implementation("com.google.android.material:material:1.12.0")
   implementation("com.dylibso.chicory:runtime:1.0.0")
 
   compileOnly(platform(libs.androidx.compose.bom))
   compileOnly("androidx.compose.runtime:runtime")
+  compileOnly("androidx.compose.ui:ui-graphics")
 
   testImplementation(libs.junit)
 }

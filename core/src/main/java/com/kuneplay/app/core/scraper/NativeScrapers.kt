@@ -111,8 +111,12 @@ object NativeScrapers {
     private const val TOTAL_RESOLVE_TIMEOUT_MS = 18_000L
 
     fun createAll(): List<UniversalPlugin> = listOf(
-        MovieBoxProvider(),
-        AnifamProvider(),
+        // Migrated AnyFilm 4.11 backend is primary; legacy native scrapers remain inside
+        // the wrappers as fallback when AnyFilm is unavailable or returns nothing.
+        AnyFilmMovieBoxProvider(),
+        AnyFilmAnifamProvider(),
+        AnyFilmCastleProvider(),
+        AnyFilmMxPlayerProvider(),
         AnimestreamProvider(
             name = "Otakudesu",
             mainUrl = "https://otakudesu.li",
@@ -141,6 +145,10 @@ object NativeScrapers {
     fun isNative(plugin: UniversalPlugin?): Boolean =
         plugin is MovieBoxProvider ||
             plugin is AnifamProvider ||
+            plugin is AnyFilmMovieBoxProvider ||
+            plugin is AnyFilmAnifamProvider ||
+            plugin is AnyFilmCastleProvider ||
+            plugin is AnyFilmMxPlayerProvider ||
             plugin is AnimestreamProvider ||
             plugin is Lk21Provider
 

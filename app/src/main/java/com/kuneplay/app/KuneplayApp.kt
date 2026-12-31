@@ -142,6 +142,10 @@ class KuneplayApp : Application(), SingletonImageLoader.Factory {
             } catch (_: Exception) {}
 
             try {
+                com.kuneplay.app.core.anyfilm.AnyFilmBackend.initialize(this@KuneplayApp)
+            } catch (_: Exception) {}
+
+            try {
                 com.kuneplay.app.core.scraper.NativeScrapers.registerAll()
             } catch (_: Exception) {}
 
